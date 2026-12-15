@@ -3,12 +3,12 @@
 
 import { useEffect, useState } from "react";
 
-export type RouteId = "secrets" | "clients" | "approvals" | "audit";
-export const ROUTES: RouteId[] = ["secrets", "clients", "approvals", "audit"];
+export type RouteId = "overview" | "secrets" | "clients" | "approvals" | "audit";
+export const ROUTES: RouteId[] = ["overview", "secrets", "clients", "approvals", "audit"];
 
 function parse(): RouteId {
   const id = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] as RouteId;
-  return ROUTES.includes(id) ? id : "secrets";
+  return ROUTES.includes(id) ? id : "overview";
 }
 
 export function useRoute(): RouteId {

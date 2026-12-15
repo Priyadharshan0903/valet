@@ -3,8 +3,8 @@ import { api, type Client, type ClientScope } from "../api";
 import { useStepUp } from "../components/StepUp";
 import { useToast } from "../components/Toast";
 import {
-  Badge, Button, CheckGroup, Chips, EmptyState, ErrorState, Field, Modal, Notice, PageHeader, T,
-  TableSkeleton, inputClass,
+  Badge, Button, CheckGroup, CodeBlock, Chips, EmptyState, ErrorState, Field, Modal, PageHeader, T,
+  TableSkeleton, Tabs, inputClass,
 } from "../components/ui";
 import { useAsync } from "../lib/useAsync";
 import { parsePublicJwk, relTime, splitLines, validateRoute } from "../lib/validate";
@@ -16,9 +16,11 @@ export function ClientsPage() {
   const secrets = useAsync(() => api.listSecrets());
   const [dialog, setDialog] = useState<Dialog>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "active" | "revoked">("all");
   const toast = useToast();
   const close = () => setDialog(null);
   const secretNames = secrets.data?.map((s) => s.name) ?? [];
+  const shown = (list.data ?? []).filter((x) => filter === "all" || (filter === "active") === (x.status === "active"));
 
   async function revoke(c: Client) {
     // One click, no passkey, no confirm: revoking must be instant (PLAN.md 6.2).
@@ -52,52 +54,61 @@ export function ClientsPage() {
             action={<Button variant="primary" onClick={() => setDialog({ kind: "create" })}>Register client</Button>} />
         </div>
       ) : (
-        <div className={T.wrap}>
-          <table className={T.table}>
-            <thead>
-              <tr>
-                <th>Client</th>
-                <th>Status</th>
-                <th>Secrets</th>
-                <th>Rate limit</th>
-                <th>Last seen</th>
-                <th className={T.right}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data?.map((c) => (
-                <tr key={c.client_id}>
-                  <td>
-                    <div style={{ fontWeight: 500 }}>{c.name}</div>
-                    <div className={T.hint}><span className="mono">{c.client_id}</span></div>
-                  </td>
-                  <td>
-                    <Badge tone={c.status === "active" ? "ok" : "bad"} dot>
-                      {c.status === "active" ? "Active" : "Revoked"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <Chips items={c.scope.secrets} />
-                    {c.scope.routes.length > 0 && (
-                      <div className={T.hint} style={{ marginTop: 4 }}>limited to {c.scope.routes.length} route(s)</div>
-                    )}
-                  </td>
-                  <td>{c.scope.rate_limit_per_min}/min</td>
-                  <td>{relTime(c.last_seen_at)}</td>
-                  <td className={T.right}>
-                    <Button size="sm" onClick={() => setDialog({ kind: "scope", client: c })} disabled={c.status !== "active"}>
-                      Scope
-                    </Button>{" "}
-                    <Button size="sm" variant="danger" busy={revoking === c.client_id}
-                      disabled={c.status !== "active"} onClick={() => revoke(c)}>
-                      Revoke
-                    </Button>
-                  </td>
+        <>
+          <Tabs label="Filter clients" value={filter} onChange={setFilter} tabs={[
+            { value: "all", label: "All", count: list.data?.length ?? 0 },
+            { value: "active", label: "Active", count: list.data?.filter((x) => x.status === "active").length ?? 0 },
+            { value: "revoked", label: "Revoked", count: list.data?.filter((x) => x.status !== "active").length ?? 0 },
+          ]} />
+          <div className={T.wrap} style={{ marginTop: 16 }}>
+            <table className={T.table}>
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Status</th>
+                  <th>Secrets</th>
+                  <th>Routes</th>
+                  <th>Rate</th>
+                  <th>Last seen</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody data-stagger>
+                {shown.map((cl) => {
+                  const active = cl.status === "active";
+                  return (
+                    <tr key={cl.client_id}>
+                      <td className={T.nowrap}>
+                        <div style={{ fontWeight: 500 }}>{cl.name}</div>
+                        <div className={T.hint}><span className="mono">{cl.client_id}</span></div>
+                      </td>
+                      <td>
+                        <Badge tone={active ? "ok" : "bad"} dot>{active ? "Active" : "Revoked"}</Badge>
+                      </td>
+                      <td><Chips items={cl.scope.secrets} label="Secrets" empty="none" /></td>
+                      <td>
+                        <Chips items={cl.scope.routes} max={1} label="Allowed routes"
+                          empty={<Badge tone="info">All routes</Badge>} />
+                      </td>
+                      <td className={T.nowrap}><span className="mono">{cl.scope.rate_limit_per_min}/min</span></td>
+                      <td className={T.nowrap}>{relTime(cl.last_seen_at)}</td>
+                      <td className={T.right}>
+                        <span className={`${T.btnRow} ${T.rowActions}`}>
+                          <Button size="sm" onClick={() => setDialog({ kind: "scope", client: cl })} disabled={!active}>Edit access</Button>
+                          <Button size="sm" variant="danger" busy={revoking === cl.client_id}
+                            disabled={!active} onClick={() => revoke(cl)}>Revoke</Button>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {shown.length === 0 && (
+                  <tr><td colSpan={7}><EmptyState title="Nothing here" body="No clients match this filter." /></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {dialog?.kind === "create" && (
@@ -135,8 +146,8 @@ function ScopeFields({
           )
         }
       </Field>
-      <Field label="Further route restriction" hint="Optional, one per line. Empty means the secrets' own policies apply.">
-        {(id) => <textarea id={id} className={inputClass} value={routes} placeholder="GET /user/repos"
+      <Field label="Routes (optional)" hint="Leave empty to allow every route the secrets' policies allow. Add routes only to narrow this client further.">
+        {(id) => <textarea id={id} className={inputClass} value={routes} placeholder="All routes allowed"
           onChange={(e) => setRoutes(e.target.value)} />}
       </Field>
       <Field label="Rate limit (requests per minute)">
@@ -201,10 +212,12 @@ function CreateClientModal({ secretNames, onClose, onSaved }: { secretNames: str
         </>
       }
     >
-      <Notice>
-        Run <code>valetctl client create NAME</code>. It saves the private key to <code>~/.config/valet/NAME.key</code> and prints
-        the public JWK to paste below.
-      </Notice>
+      <div style={{ marginBottom: 18 }}>
+        <CodeBlock label="1. Run locally" code="valetctl client create my-agent --secrets GITHUB_TOKEN" />
+        <p className={T.hint} style={{ marginTop: 8 }}>
+          The private key is saved to ~/.config/valet/my-agent.key and never leaves your machine. Paste the public JWK it prints below.
+        </p>
+      </div>
       <Field label="Name">
         {(id) => <input id={id} className={inputClass} value={name} placeholder="claude-code-laptop" autoComplete="off"
           onChange={(e) => setName(e.target.value)} />}
@@ -253,7 +266,7 @@ function ScopeModal({ client, secretNames, onClose, onSaved }: { client: Client;
 
   return (
     <Modal
-      title={`Scope for ${client.name}`}
+      title={`Access for ${client.name}`}
       description="Narrowing takes effect immediately. Widening asks for your passkey."
       onClose={onClose}
       footer={

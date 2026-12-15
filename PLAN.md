@@ -99,7 +99,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 **`valet_secrets`** (PK `name`)
 - `ciphertext` (bytes), `nonce` (bytes, 12), `encrypted_data_key` (bytes), `version` (int)
 - `fingerprint` (string, last 4 chars only, for display)
-- `policy`: `allowed_hosts` (exact hostnames, no wildcards in v1), `allowed_routes` (list like `GET /user/repos`, `POST /repos/*/issues`; `*` matches exactly one path segment), `allowed_in` (subset of `headers`, `query`, `body`; default `["headers"]`), `approval_routes` (routes that need human approval)
+- `policy`: `allowed_hosts` (exact hostnames, no wildcards in v1), `allowed_routes` (optional list like `GET /user/repos`, `POST /repos/*/issues`; `*` matches exactly one path segment; empty = all routes on the allowed hosts, see P5), `allowed_in` (subset of `headers`, `query`, `body`; default `["headers"]`), `approval_routes` (routes that need human approval)
 - `previous_version` (kept 24h after rotation for rollback, then deleted)
 - `created_at`, `rotated_at`, `last_used_at`
 
@@ -136,7 +136,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 - OAuth (dashboard login): `golang.org/x/oauth2`
 - Terminal input without echo (CLI): `golang.org/x/term`
 - Tooling (CI only): `staticcheck`, `govulncheck`
-- Dashboard: Vite + React + TypeScript (TSX), plain CSS modules, a tiny hand-written hash router. No router, component or CSS framework dependencies. (Decided with the owner: Next.js was considered and rejected, because GitHub Pages is static-only and a static-export Next.js app adds weight without benefit here.)
+- Dashboard: Vite + React + TypeScript (TSX), plain CSS modules, a tiny hand-written hash router. No router, component or CSS framework dependencies. The only extra runtime packages are the self-hosted fonts `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (self-hosted because the CSP allows no third-party font origin). Design language: flat, square (2px radius), hairline borders, mono for labels and code, colour only for the one blue and status text. (Decided with the owner: Next.js was considered and rejected, because GitHub Pages is static-only and a static-export Next.js app adds weight without benefit here.)
 - Local dev: Docker Compose with `amazon/dynamodb-local`
 
 ---
@@ -213,7 +213,7 @@ CLI uses IAM SigV4. Dashboard uses session cookie + `X-CSRF-Token` + Origin chec
 - P2. Placeholders in a location not in the secret's `allowed_in` -> reject (`placeholder_location_denied`).
 - P3. Secret must be in the client's scope -> else `secret_not_permitted`.
 - P4. Target host must exactly equal one of the secret's `allowed_hosts`.
-- P5. Method + path must match one of `allowed_routes` (and the client's `routes` if set). Path is normalised first (no `..`, no `//`, no encoded slashes) and matching is case-sensitive.
+- P5. If the secret's `allowed_routes` is non-empty, method + path must match one of them; if it is **empty, every route on the allowed hosts is permitted** (owner decision, so people are not forced to enumerate whole APIs). The same rule applies to a client's `routes`: empty means no extra restriction. The host lock (P4) still always applies. Path is normalised first (no `..`, no `//`, no encoded slashes) and matching is case-sensitive. Test both the empty and non-empty cases.
 - P6. Client may not set hop-by-hop or routing headers: `Host`, `Connection`, `Proxy-*`, `X-Forwarded-*`, `Forwarded`, `Transfer-Encoding`, `Te`, `Upgrade`.
 
 **SSRF guard**
@@ -407,7 +407,7 @@ Concept: async approval flow.
 | Agent tries to read a key | Values never leave Valet (S1); placeholders only |
 | Agent sends key to attacker host | Host lock P4; SSRF guard F1 to F5 |
 | Agent writes placeholder into a body to publish the key | Headers-only default P2 |
-| Agent calls "create new API key" endpoint | Route allowlist P5; approval routes H1 |
+| Agent calls "create new API key" endpoint | Route allowlist P5 (only if the owner lists routes; an empty list allows all, so use `approval_routes` H1 for dangerous endpoints) |
 | Upstream returns credentials in response | Redaction R1, R2 |
 | Stolen client access token | DPoP A4; 10 min expiry; revocation A3 |
 | Stolen client config file | Contains only the private key path; key file is 0600; revoke the client |

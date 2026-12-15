@@ -7,6 +7,7 @@ import { useRoute } from "./lib/router";
 import { ApprovalsPage } from "./pages/Approvals";
 import { AuditPage } from "./pages/Audit";
 import { ClientsPage } from "./pages/Clients";
+import { OverviewPage } from "./pages/Overview";
 import { Login } from "./pages/Login";
 import { SecretsPage } from "./pages/Secrets";
 
@@ -49,6 +50,7 @@ export function App() {
     <ToastProvider>
       <StepUpProvider>
         <Shell route={route} session={auth.session} onLogout={logout}>
+          {route === "overview" && <OverviewPage login={auth.session.github_login} />}
           {route === "secrets" && <SecretsPage />}
           {route === "clients" && <ClientsPage />}
           {route === "approvals" && <ApprovalsPage />}

@@ -4,9 +4,11 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import s from "./ui.module.css";
@@ -89,16 +91,98 @@ export function Notice({ children }: { children: ReactNode }) {
   return <div className={s.notice}>{children}</div>;
 }
 
-export function Chips({ items, mono = true }: { items: string[]; mono?: boolean }) {
-  if (items.length === 0) return <span className={s.hint}>none</span>;
+export function Chips({
+  items,
+  mono = true,
+  max = 2,
+  empty = "none",
+  label = "Items",
+}: {
+  items: string[];
+  mono?: boolean;
+  max?: number;
+  empty?: ReactNode;
+  label?: string;
+}) {
+  if (items.length === 0) return <span className={s.hint}>{empty}</span>;
+  const shown = items.slice(0, max);
   return (
     <span className={s.chips}>
-      {items.map((i) => (
-        <span key={i} className={mono ? s.code : s.badge}>
+      {shown.map((i) => (
+        <span key={i} className={cx(mono ? s.code : s.badge, s.chipText)} title={i}>
           {i}
         </span>
       ))}
+      {items.length > max && <MoreChip items={items} hidden={items.length - max} mono={mono} label={label} />}
     </span>
+  );
+}
+
+/** "+N" chip. Hover, focus or click opens a popover with the full list. */
+function MoreChip({ items, hidden, mono, label }: { items: string[]; hidden: number; mono: boolean; label: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const timer = useRef<number>(0);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const id = useId();
+
+  const open = () => {
+    window.clearTimeout(timer.current);
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = 300;
+    setPos({
+      top: Math.min(r.bottom + 6, window.innerHeight - 120),
+      left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
+    });
+  };
+  const closeSoon = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPos(null), 120);
+  };
+
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("scroll", close, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pos]);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={s.more}
+        aria-expanded={pos !== null}
+        aria-controls={pos ? id : undefined}
+        aria-label={`${hidden} more. Show all ${items.length} ${label.toLowerCase()}`}
+        onMouseEnter={open}
+        onMouseLeave={closeSoon}
+        onFocus={open}
+        onBlur={closeSoon}
+        onClick={open}
+      >
+        +{hidden}
+      </button>
+      {pos && (
+        <div id={id} className={s.pop} role="dialog" aria-label={label} style={{ top: pos.top, left: pos.left }}
+          onMouseEnter={open} onMouseLeave={closeSoon}>
+          <div className={s.popHead}>{label} <span>{items.length}</span></div>
+          <ul className={s.popList}>
+            {items.map((i) => (
+              <li key={i} className={mono ? s.popMono : undefined}>{i}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -131,6 +215,11 @@ export const T = {
   wrap: s.tableWrap,
   table: s.table,
   right: s.right,
+  nowrap: s.nowrap,
+  btnRow: s.btnRow,
+  rowActions: s.rowActions,
+  eyebrow: s.eyebrow,
+  linkBtn: s.linkBtn,
   hint: s.hint,
   code: s.code,
 };
@@ -280,6 +369,123 @@ export function ConfirmModal({
     >
       <span />
     </Modal>
+  );
+}
+
+
+/* ---------- Section header ---------- */
+
+export function SectionHead({ title, action }: { title: string; action?: ReactNode }) {
+  return (
+    <div className={s.sectionHead}>
+      <h2>{title}</h2>
+      {action}
+    </div>
+  );
+}
+
+/* ---------- Tabs: underline slides to the active tab ---------- */
+
+export function Tabs<V extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+}: {
+  tabs: Array<{ value: V; label: string; count?: number }>;
+  value: V;
+  onChange: (v: V) => void;
+  label: string;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+
+  const measure = () => {
+    const el = list.current;
+    const on = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !on) return;
+    el.style.setProperty("--x", `${on.offsetLeft}px`);
+    el.style.setProperty("--w", `${on.offsetWidth}px`);
+  };
+
+  useLayoutEffect(() => {
+    measure();
+    // enable the slide only after the first placement, so it does not fly in from 0
+    const id = requestAnimationFrame(() => list.current?.setAttribute("data-ready", "true"));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  useLayoutEffect(measure, [value, tabs]);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  const onKey = (e: ReactKeyboardEvent) => {
+    const i = tabs.findIndex((t) => t.value === value);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const t = tabs[(next + tabs.length) % tabs.length];
+    if (t) {
+      onChange(t.value);
+      requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+    }
+  };
+
+  return (
+    <div ref={list} className={s.tabs} role="tablist" aria-label={label} onKeyDown={onKey}>
+      {tabs.map((t) => (
+        <button
+          key={t.value}
+          type="button"
+          role="tab"
+          aria-selected={t.value === value}
+          tabIndex={t.value === value ? 0 : -1}
+          className={cx(s.tab, t.value === value && s.tabOn)}
+          onClick={() => onChange(t.value)}
+        >
+          {t.label}
+          {t.count !== undefined && <span className={s.tabCount}>{t.count}</span>}
+        </button>
+      ))}
+      <span className={s.indicator} aria-hidden />
+    </div>
+  );
+}
+
+/* ---------- Code block with copy ---------- */
+
+export function CopyIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <rect x="9" y="9" width="11" height="11" rx="1" />
+      <path d="M5 15V5a1 1 0 0 1 1-1h10" />
+    </svg>
+  );
+}
+
+export function CodeBlock({ code, label }: { code: string; label?: string }) {
+  const toast = useToast();
+  return (
+    <div className={s.codeBlock}>
+      {label && <span className={cx(s.eyebrow, s.codeLabel)}>{label}</span>}
+      <pre>{code}</pre>
+      <Button
+        variant="ghost"
+        size="sm"
+        className={cx(s.iconBtn, s.codeCopy)}
+        aria-label="Copy to clipboard"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(code);
+            toast("Copied to clipboard");
+          } catch {
+            toast("Copy failed. Select the text manually.", "bad");
+          }
+        }}
+      >
+        <CopyIcon />
+      </Button>
+    </div>
   );
 }
 

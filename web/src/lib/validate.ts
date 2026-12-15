@@ -40,7 +40,6 @@ export function validatePolicy(p: SecretPolicy): string | null {
     if (h.includes("*")) return `"${h}": wildcards are not allowed in hosts (v1).`;
     if (!HOST_RE.test(h)) return `"${h}" is not a valid hostname.`;
   }
-  if (p.allowed_routes.length === 0) return "Add at least one allowed route.";
   for (const r of [...p.allowed_routes, ...p.approval_routes]) {
     const err = validateRoute(r);
     if (err) return err;

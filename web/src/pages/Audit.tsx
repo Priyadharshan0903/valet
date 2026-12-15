@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type AuditEntry } from "../api";
-import { Badge, Chips, EmptyState, ErrorState, PageHeader, T, TableSkeleton, inputClass, type Tone } from "../components/ui";
+import { Badge, Chips, EmptyState, ErrorState, PageHeader, T, TableSkeleton, Tabs, inputClass, type Tone } from "../components/ui";
 import { useAsync } from "../lib/useAsync";
 import { relTime } from "../lib/validate";
 
@@ -23,6 +23,7 @@ export function AuditPage() {
   const clients = useAsync(() => api.listClients());
   const list = useAsync(() => api.listAudit(clientId ? { client_id: clientId } : undefined), [clientId]);
 
+  const all = list.data ?? [];
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (list.data ?? []).filter((r) => {
@@ -39,16 +40,16 @@ export function AuditPage() {
         title="Audit log"
         subtitle="Every request, allowed or denied. Entries never contain secret values or request and response bodies. Kept for 90 days."
       />
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+      <Tabs label="Decision" value={decision} onChange={setDecision} tabs={[
+        { value: "all", label: "All", count: all.length },
+        { value: "allowed", label: "Allowed", count: all.filter((r) => r.decision === "allowed").length },
+        { value: "denied", label: "Denied", count: all.filter((r) => r.decision.startsWith("denied")).length },
+        { value: "pending_approval", label: "Pending approval", count: all.filter((r) => r.decision === "pending_approval").length },
+      ]} />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0" }}>
         <select className={inputClass} style={{ width: 200 }} aria-label="Client" value={clientId} onChange={(e) => setClientId(e.target.value)}>
           <option value="">All clients</option>
           {clients.data?.map((c) => <option key={c.client_id} value={c.client_id}>{c.name}</option>)}
-        </select>
-        <select className={inputClass} style={{ width: 170 }} aria-label="Decision" value={decision} onChange={(e) => setDecision(e.target.value as DecisionFilter)}>
-          <option value="all">All decisions</option>
-          <option value="allowed">Allowed</option>
-          <option value="denied">Denied</option>
-          <option value="pending_approval">Pending approval</option>
         </select>
         <input className={inputClass} style={{ width: 260 }} type="search" aria-label="Search" placeholder="Search host, path or secret"
           value={q} onChange={(e) => setQ(e.target.value)} />
@@ -68,7 +69,7 @@ export function AuditPage() {
                 <th>Time</th><th>Client</th><th>Request</th><th>Secrets</th><th>Decision</th><th>Upstream</th><th>Latency</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody data-stagger>
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td title={r.ts}>{relTime(r.ts)}</td>

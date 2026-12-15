@@ -57,37 +57,43 @@ export function SecretsPage() {
               <tr>
                 <th>Name</th>
                 <th>Value</th>
-                <th>Allowed hosts</th>
-                <th>Placeholders in</th>
-                <th>Last used</th>
-                <th className={T.right}>Actions</th>
+                <th>Hosts</th>
+                <th>Routes</th>
+                                <th className={T.right}></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody data-stagger>
               {list.data?.map((sec) => (
                 <tr key={sec.name}>
-                  <td>
+                  <td className={T.nowrap}>
                     <div className="mono">{sec.name}</div>
                     <div className={T.hint}>
                       <code>{placeholder(sec.name)}</code><CopyButton text={placeholder(sec.name)} />
                     </div>
                   </td>
-                  <td>
+                  <td className={T.nowrap}>
                     <span className="mono" aria-label={`Ends in ${sec.fingerprint}`}>••••{sec.fingerprint}</span>
-                    <div className={T.hint}>v{sec.version}{sec.rotated_at ? `, rotated ${relTime(sec.rotated_at)}` : ""}</div>
+                    <div className={T.hint} title={sec.rotated_at ? `Rotated ${relTime(sec.rotated_at)}` : "Never rotated"}>v{sec.version} · used {relTime(sec.last_used_at)}</div>
                   </td>
-                  <td><Chips items={sec.policy.allowed_hosts} /></td>
                   <td>
-                    <Chips items={sec.policy.allowed_in} mono={false} />
+                    <Chips items={sec.policy.allowed_hosts} label="Allowed hosts" />
+                    <div className={T.hint} title="Where placeholders may appear">placeholders in {sec.policy.allowed_in.join(", ")}</div>
+                  </td>
+                  <td>
+                    <Chips items={sec.policy.allowed_routes} max={1} label="Allowed routes"
+                      empty={<Badge tone="info">All routes</Badge>} />
                     {sec.policy.approval_routes.length > 0 && (
-                      <div style={{ marginTop: 4 }}><Badge tone="warn">approval on {sec.policy.approval_routes.length} route{sec.policy.approval_routes.length === 1 ? "" : "s"}</Badge></div>
+                      <div style={{ marginTop: 4 }}>
+                        <Badge tone="warn">approval on {sec.policy.approval_routes.length} route{sec.policy.approval_routes.length === 1 ? "" : "s"}</Badge>
+                      </div>
                     )}
                   </td>
-                  <td>{relTime(sec.last_used_at)}</td>
                   <td className={T.right}>
-                    <Button size="sm" onClick={() => setDialog({ kind: "policy", secret: sec })}>Policy</Button>{" "}
-                    <Button size="sm" onClick={() => setDialog({ kind: "rotate", secret: sec })}>Rotate</Button>{" "}
-                    <Button size="sm" variant="danger" onClick={() => setDialog({ kind: "delete", secret: sec })}>Delete</Button>
+                    <span className={`${T.btnRow} ${T.rowActions}`}>
+                      <Button size="sm" onClick={() => setDialog({ kind: "policy", secret: sec })}>Policy</Button>
+                      <Button size="sm" onClick={() => setDialog({ kind: "rotate", secret: sec })}>Rotate</Button>
+                      <Button size="sm" variant="danger" onClick={() => setDialog({ kind: "delete", secret: sec })}>Delete</Button>
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -155,9 +161,9 @@ function PolicyFields({ draft, set }: { draft: PolicyDraft; set: (d: PolicyDraft
             onChange={(e) => set({ ...draft, hosts: e.target.value })} />
         )}
       </Field>
-      <Field label="Allowed routes" hint='One per line, like "GET /user/repos". "*" matches exactly one path segment.'>
+      <Field label="Allowed routes (optional)" hint='Leave empty to allow every route on the allowed hosts. Or narrow it, one per line, like "GET /user/repos". "*" matches one path segment.'>
         {(id) => (
-          <textarea id={id} className={inputClass} value={draft.routes} placeholder={"GET /user/repos\nPOST /repos/*/issues"}
+          <textarea id={id} className={inputClass} value={draft.routes} placeholder="All routes allowed"
             onChange={(e) => set({ ...draft, routes: e.target.value })} />
         )}
       </Field>
@@ -298,7 +304,7 @@ function PolicyModal({ secret, onClose, onSaved }: { secret: SecretMeta; onClose
   return (
     <Modal
       title={`Policy for ${secret.name}`}
-      description="Deny by default: a request must match a host and a route here to use this secret."
+      description="A request must target one of the allowed hosts. If you list routes, it must match one of them too."
       onClose={onClose}
       footer={
         <>

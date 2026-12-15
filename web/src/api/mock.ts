@@ -23,7 +23,7 @@ const ahead = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
 const id = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 
 const SESSION_KEY = "valet.mock.session";
-const SESSION: Session = { github_login: "owner", github_id: 1 };
+const SESSION: Session = { github_login: "octocat", github_id: 1 };
 
 let secrets: SecretMeta[] = [
   {
@@ -46,7 +46,7 @@ let secrets: SecretMeta[] = [
     version: 1,
     policy: {
       allowed_hosts: ["api.stripe.com"],
-      allowed_routes: ["GET /v1/charges", "GET /v1/customers/*"],
+      allowed_routes: [],
       allowed_in: ["headers"],
       approval_routes: [],
     },
@@ -75,7 +75,7 @@ let clients: Client[] = [
     client_id: "cli_claudecode",
     name: "claude-code-laptop",
     jkt: "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
-    scope: { secrets: ["GITHUB_TOKEN", "STRIPE_KEY"], routes: [], rate_limit_per_min: 60 },
+    scope: { secrets: ["GITHUB_TOKEN", "STRIPE_KEY", "SLACK_BOT_TOKEN"], routes: ["GET /user/repos", "GET /repos/*/pulls", "POST /repos/*/issues", "GET /v1/charges"], rate_limit_per_min: 60 },
     status: "active",
     token_version: 1,
     created_at: ago(60 * 24 * 30),

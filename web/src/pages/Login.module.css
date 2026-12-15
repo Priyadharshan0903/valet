@@ -3,7 +3,10 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(1200px 500px at 50% -10%, var(--surface-2), transparent), var(--bg);
+  background:
+    linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 48px,
+    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 48px 100%,
+    var(--bg);
 }
 .theme {
   position: fixed;
@@ -17,15 +20,15 @@
   justify-items: start;
   padding: 28px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  animation: rise 0.35s var(--ease) both;
 }
 .card h1 {
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  margin-top: 8px;
+  letter-spacing: -0.03em;
+  margin-top: 14px;
 }
 .card p {
   color: var(--text-2);
@@ -39,6 +42,6 @@
   color: var(--bad) !important;
 }
 .note {
-  font-size: 12.5px;
+  font: 12px var(--mono);
   color: var(--text-3) !important;
 }

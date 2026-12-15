@@ -1,3 +1,4 @@
+/* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -5,33 +6,42 @@
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease),
+    transform 0.08s var(--ease);
 }
 .btn:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--sunken);
+  border-color: var(--text-3);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-text);
 }
 .primary:hover:not(:disabled) {
-  background: var(--accent);
-  opacity: 0.88;
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
 }
 .danger {
   color: var(--bad);
+}
+.danger:hover:not(:disabled) {
+  border-color: var(--bad);
+  background: transparent;
 }
 .danger.solid {
   background: var(--bad);
@@ -40,69 +50,79 @@
 }
 .danger.solid:hover:not(:disabled) {
   background: var(--bad);
-  opacity: 0.9;
+  opacity: 0.88;
 }
 .ghost {
   border-color: transparent;
   background: transparent;
+  color: var(--text-2);
+}
+.ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--sunken);
+  color: var(--text);
 }
 .sm {
   height: 26px;
-  padding: 0 8px;
+  padding: 0 9px;
   font-size: 12.5px;
 }
+.iconBtn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
 
+/* ---------- Tags and status ---------- */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--surface-2);
+  padding: 0 6px;
+  border-radius: var(--r);
+  font: 500 11.5px/1 var(--mono);
   color: var(--text-2);
   border: 1px solid var(--border);
+  background: transparent;
   white-space: nowrap;
 }
 .ok {
-  background: var(--ok-bg);
   color: var(--ok);
-  border-color: transparent;
 }
 .warn {
-  background: var(--warn-bg);
   color: var(--warn);
-  border-color: transparent;
 }
 .bad {
-  background: var(--bad-bg);
   color: var(--bad);
-  border-color: transparent;
 }
 .info {
-  background: var(--info-bg);
-  color: var(--info);
-  border-color: transparent;
+  color: var(--brand);
+  border-color: var(--brand-line);
 }
 .dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: currentColor;
 }
+.eyebrow {
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
 
+/* ---------- Surfaces ---------- */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r);
 }
 
 .tableWrap {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r);
   overflow-x: auto;
 }
 .table {
@@ -111,33 +131,60 @@
 }
 .table th {
   text-align: left;
-  font-weight: 500;
-  font-size: 12px;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   color: var(--text-3);
-  padding: 10px 16px;
+  padding: 12px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  background: var(--sunken);
 }
 .table td {
-  padding: 12px 16px;
+  padding: 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 .table tr:last-child td {
   border-bottom: 0;
 }
+.table tbody tr {
+  transition: background 0.12s var(--ease);
+}
 .table tbody tr:hover {
-  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  background: var(--sunken);
 }
 .right {
   text-align: right;
   white-space: nowrap;
 }
+.nowrap {
+  white-space: nowrap;
+}
+.btnRow {
+  display: inline-flex;
+  gap: 6px;
+}
+.rowActions {
+  opacity: 0;
+  transition: opacity 0.14s var(--ease);
+}
+tr:hover .rowActions,
+tr:focus-within .rowActions,
+.rowActions:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .rowActions {
+    opacity: 1;
+  }
+}
 
+/* ---------- Forms ---------- */
 .field {
   display: grid;
   gap: 6px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 .label {
   font-weight: 500;
@@ -157,12 +204,19 @@
   padding: 6px 10px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r);
+  transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+.input:hover {
+  border-color: var(--text-3);
 }
 .input:focus {
-  outline: 2px solid var(--focus);
-  outline-offset: -1px;
-  border-color: transparent;
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-line);
 }
 textarea.input {
   resize: vertical;
@@ -173,15 +227,16 @@ textarea.input {
 .checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
+  gap: 6px 18px;
 }
 .check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   cursor: pointer;
 }
 
+/* ---------- Modal ---------- */
 .overlay {
   position: fixed;
   inset: 0;
@@ -189,8 +244,8 @@ textarea.input {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgb(0 0 0 / 0.45);
-  overflow-y: auto;
+  background: var(--overlay);
+  animation: fade 0.16s var(--ease);
 }
 .modal {
   display: flex;
@@ -198,24 +253,32 @@ textarea.input {
   max-height: calc(100vh - 48px);
   width: min(560px, 100%);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  animation: modalIn 0.2s var(--ease);
+}
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 .modalHead {
-  padding: 18px 20px 0;
   flex: none;
+  padding: 20px 22px 0;
 }
 .modalHead h2 {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .modalHead p {
   color: var(--text-2);
   margin-top: 4px;
 }
 .modalBody {
-  padding: 18px 20px 4px;
+  padding: 18px 22px 4px;
   overflow-y: auto;
 }
 .modalFoot {
@@ -223,16 +286,15 @@ textarea.input {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 14px 20px;
+  padding: 14px 22px;
   border-top: 1px solid var(--border);
-  background: var(--bg);
-  border-radius: 0 0 14px 14px;
 }
 
+/* ---------- Page chrome ---------- */
 .empty {
   display: grid;
   place-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 56px 16px;
   text-align: center;
   color: var(--text-2);
@@ -240,52 +302,233 @@ textarea.input {
 .empty strong {
   color: var(--text);
   font-size: 15px;
+  font-weight: 600;
 }
-
 .pageHead {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 28px;
 }
 .pageHead h1 {
-  font-size: 22px;
+  font-size: 30px;
+  line-height: 1.15;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.03em;
 }
 .pageHead p {
   color: var(--text-2);
-  margin-top: 4px;
-  max-width: 62ch;
+  margin-top: 8px;
+  max-width: 64ch;
+}
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 12px;
+}
+.sectionHead h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.linkBtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 13px;
+  transition: color 0.12s var(--ease);
+}
+.linkBtn:hover {
+  color: var(--brand);
 }
 
+/* ---------- Chips ---------- */
 .chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
 }
 .code {
   font-family: var(--mono);
-  font-size: 12.5px;
-  background: var(--surface-2);
+  font-size: 12px;
+  background: var(--sunken);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 6px;
+  border-radius: var(--r);
+  padding: 2px 6px;
 }
-.notice {
+.table .chips {
+  flex-wrap: nowrap;
+}
+.chipText {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.more {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r);
+  border: 1px solid var(--brand-line);
+  background: var(--brand-tint);
+  color: var(--brand);
+  font: 600 11.5px/1 var(--mono);
+  cursor: pointer;
+  transition: background 0.12s var(--ease), color 0.12s var(--ease);
+}
+.more:hover,
+.more[aria-expanded="true"] {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+.pop {
+  position: fixed;
+  z-index: 70;
+  width: 300px;
+  max-height: 280px;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  animation: popIn 0.14s var(--ease);
+}
+.popHead {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--info-bg);
-  color: var(--info);
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border);
+}
+.popList {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+.popList li {
+  padding: 6px 8px;
+  border-radius: var(--r);
+  word-break: break-all;
+}
+.popList li:hover {
+  background: var(--sunken);
+}
+.popMono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* ---------- Tabs (sliding underline) ---------- */
+.tabs {
+  position: relative;
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  position: relative;
+  padding: 10px 0 11px;
+  background: none;
+  border: 0;
+  color: var(--text-3);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s var(--ease);
+}
+.tab:hover {
+  color: var(--text);
+}
+.tabOn {
+  color: var(--text);
+}
+.tabCount {
+  margin-left: 6px;
+  font: 500 11.5px/1 var(--mono);
+  color: var(--text-3);
+}
+.tabOn .tabCount {
+  color: var(--brand);
+}
+.indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--text);
+  transform: translateX(var(--x, 0));
+  width: var(--w, 0);
+}
+.tabs[data-ready="true"] .indicator {
+  transition: transform 0.28s var(--ease), width 0.28s var(--ease);
+}
+
+/* ---------- Code block ---------- */
+.codeBlock {
+  position: relative;
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-line);
+  border-radius: var(--r);
+  padding: 12px 44px 12px 14px;
+}
+.codeLabel {
+  display: block;
+  margin-bottom: 6px;
+}
+.codeBlock pre {
+  margin: 0;
+  font: 12.5px/1.65 var(--mono);
+  color: var(--brand);
+  white-space: pre;
+  overflow-x: auto;
+}
+:root[data-theme="dark"] .codeBlock pre {
+  color: #b9b9ff;
+}
+.codeCopy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: var(--brand);
+}
+
+/* ---------- Misc ---------- */
+.notice {
+  display: block;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--brand);
+  color: var(--text-2);
   font-size: 13px;
-  margin-bottom: 16px;
+  line-height: 1.6;
+  margin-bottom: 18px;
+}
+.notice code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
 }
 .spinner {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   border: 2px solid currentColor;
   border-right-color: transparent;
@@ -298,6 +541,13 @@ textarea.input {
 }
 .skeleton {
   height: 14px;
-  border-radius: 4px;
-  background: var(--surface-2);
+  width: min(420px, 80%);
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--border) 50%, var(--sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
 }

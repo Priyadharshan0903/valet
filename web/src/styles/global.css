@@ -1,53 +1,64 @@
-/* Design tokens: neutral, hairline borders, one calm accent (Composio-like). */
+/*
+  Design language: flat, square, dense. Hairline borders do the structure,
+  type does the hierarchy. Mono is for labels, ids and code. Colour is
+  reserved for one blue (actions) and status text. No shadows on content,
+  no tinted pills, no rounded cards.
+*/
 :root {
-  --bg: #fafafa;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f4f4f5;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --text: #18181b;
-  --text-2: #52525b;
-  --text-3: #8a8a93;
-  --accent: #18181b;
-  --accent-text: #fafafa;
-  --focus: #6366f1;
-  --ok: #15803d;
-  --ok-bg: #ecfdf3;
-  --warn: #b45309;
-  --warn-bg: #fff7e6;
-  --bad: #b91c1c;
-  --bad-bg: #fef2f2;
-  --info: #3730a3;
-  --info-bg: #eef2ff;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
-  --radius: 10px;
-  --radius-sm: 6px;
-  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sunken: #f7f7f8;
+  --border: #e7e7ea;
+  --border-strong: #cfcfd5;
+  --text: #0d0d10;
+  --text-2: #55555e;
+  --text-3: #8a8a94;
+
+  --brand: #0a0ad4;
+  --brand-hover: #0808ab;
+  --brand-text: #ffffff;
+  --brand-tint: #eff0fb;
+  --brand-line: #d6d8f3;
+  --focus: #0a0ad4;
+
+  --ok: #087a38;
+  --warn: #9a5a00;
+  --bad: #c0262d;
+
+  --overlay: rgb(10 10 14 / 0.42);
+  --shadow-pop: 0 8px 28px rgb(10 10 14 / 0.14), 0 1px 0 rgb(10 10 14 / 0.04);
+
+  --r: 2px;
+  --r-lg: 4px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --font: "Geist Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #0b0b0d;
-  --surface: #131316;
-  --surface-2: #1b1b1f;
-  --border: #26262b;
-  --border-strong: #35353c;
-  --text: #f4f4f5;
-  --text-2: #a1a1aa;
-  --text-3: #71717a;
-  --accent: #f4f4f5;
-  --accent-text: #0b0b0d;
-  --focus: #818cf8;
+  --bg: #09090b;
+  --surface: #0e0e11;
+  --sunken: #141417;
+  --border: #222227;
+  --border-strong: #34343b;
+  --text: #ededf0;
+  --text-2: #a0a0aa;
+  --text-3: #6f6f79;
+
+  --brand: #5a5af5;
+  --brand-hover: #7070ff;
+  --brand-text: #ffffff;
+  --brand-tint: #14142d;
+  --brand-line: #2a2a62;
+  --focus: #8a8aff;
+
   --ok: #4ade80;
-  --ok-bg: #0f2418;
   --warn: #fbbf24;
-  --warn-bg: #2a2008;
   --bad: #f87171;
-  --bad-bg: #2a1212;
-  --info: #a5b4fc;
-  --info-bg: #17183a;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.5);
+
+  --overlay: rgb(0 0 0 / 0.62);
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / 0.55);
   color-scheme: dark;
 }
 
@@ -66,13 +77,16 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 var(--font);
+  font-feature-settings: "ss01", "cv11";
   -webkit-font-smoothing: antialiased;
 }
 
 h1,
 h2,
 h3,
-p {
+p,
+dl,
+dd {
   margin: 0;
 }
 
@@ -87,11 +101,16 @@ select {
 code,
 .mono {
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.9em;
+  font-variation-settings: normal;
 }
 
 a {
   color: inherit;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--brand);
 }
 
 :focus-visible {
@@ -100,11 +119,46 @@ a {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--focus) 30%, transparent);
+  background: var(--brand);
+  color: #fff;
+}
+
+/* ---- motion ---- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+[data-stagger] > * {
+  animation: rise 0.32s var(--ease) both;
+}
+[data-stagger] > *:nth-child(2) {
+  animation-delay: 0.03s;
+}
+[data-stagger] > *:nth-child(3) {
+  animation-delay: 0.06s;
+}
+[data-stagger] > *:nth-child(4) {
+  animation-delay: 0.09s;
+}
+[data-stagger] > *:nth-child(5) {
+  animation-delay: 0.12s;
+}
+[data-stagger] > *:nth-child(n + 6) {
+  animation-delay: 0.15s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

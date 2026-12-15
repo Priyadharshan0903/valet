@@ -6,10 +6,11 @@ import { Button } from "./ui";
 import s from "./Shell.module.css";
 
 const NAV: Record<RouteId, { label: string; icon: string }> = {
-  secrets: { label: "Secrets", icon: "M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z" },
-  clients: { label: "Clients", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5Z" },
-  approvals: { label: "Approvals", icon: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" },
-  audit: { label: "Audit log", icon: "M4 5h16v2H4V5Zm0 6h16v2H4v-2Zm0 6h10v2H4v-2Z" },
+  overview: { label: "Home", icon: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9z" },
+  secrets: { label: "Secrets", icon: "M10.5 13.5 20 4M16 8l3 3M7 21a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" },
+  clients: { label: "Clients", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6" },
+  approvals: { label: "Approvals", icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4" },
+  audit: { label: "Audit log", icon: "M4 6h16M4 12h16M4 18h10" },
 };
 
 type Theme = "light" | "dark";
@@ -27,12 +28,21 @@ function useTheme(): [Theme, () => void] {
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
 }
 
+function Icon({ d, size = 18 }: { d: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <span className={s.logo}>
       <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill="currentColor" />
-        <path d="M9 10l7 13 7-13" stroke="var(--bg)" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <rect width="32" height="32" rx="2" fill="var(--brand)" />
+        <path d="M8.5 10l7.5 13 7.5-13" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="square" strokeLinejoin="miter" />
       </svg>
       Valet
     </span>
@@ -41,9 +51,10 @@ export function Logo() {
 
 export function ThemeToggle() {
   const [theme, toggle] = useTheme();
+  const to = theme === "dark" ? "light" : "dark";
   return (
-    <Button variant="ghost" size="sm" onClick={toggle} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
-      {theme === "dark" ? "Light" : "Dark"}
+    <Button variant="ghost" size="sm" className={s.iconOnly} onClick={toggle} aria-label={`Switch to ${to} theme`} title={`Switch to ${to} theme`}>
+      <Icon size={16} d={theme === "dark" ? "M12 4V2m0 20v-2M4 12H2m20 0h-2M5.6 5.6 4.2 4.2m15.6 15.6-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z" : "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"} />
     </Button>
   );
 }
@@ -66,7 +77,10 @@ export function Shell({
     <div className={s.app}>
       <a className={s.skip} href="#main">Skip to content</a>
       <aside className={s.side}>
-        <div className={s.brand}><Logo /></div>
+        <div className={s.brand}>
+          <Logo />
+          <span className={s.env}>{IS_MOCK ? "MOCK" : "LIVE"}</span>
+        </div>
         <nav aria-label="Main">
           {ROUTES.map((id) => (
             <a
@@ -76,28 +90,26 @@ export function Shell({
               aria-current={route === id ? "page" : undefined}
               onClick={(e) => (e.preventDefault(), navigate(id))}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d={NAV[id].icon} />
-              </svg>
+              <Icon d={NAV[id].icon} />
               {NAV[id].label}
               {id === "approvals" && pendingCount > 0 && <span className={s.count}>{pendingCount}</span>}
             </a>
           ))}
         </nav>
         <div className={s.sideFoot}>
-          {IS_MOCK && <span className={s.mock}>Mock data</span>}
-          <div className={s.user}>
-            <span className={s.avatar} aria-hidden>{session.github_login.slice(0, 1).toUpperCase()}</span>
+          <span className={s.avatar} aria-hidden>{session.github_login.slice(0, 1).toUpperCase()}</span>
+          <span className={s.who}>
             <span className={s.login}>{session.github_login}</span>
-          </div>
-          <div className={s.footBtns}>
-            <ThemeToggle />
-            <Button variant="ghost" size="sm" onClick={onLogout}>Sign out</Button>
-          </div>
+            <span className={s.role}>owner</span>
+          </span>
+          <ThemeToggle />
+          <Button variant="ghost" size="sm" className={s.iconOnly} onClick={onLogout} aria-label="Sign out" title="Sign out">
+            <Icon size={16} d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9" />
+          </Button>
         </div>
       </aside>
       <main id="main" className={s.main}>
-        <div className={s.content}>{children}</div>
+        <div key={route} className={s.content}>{children}</div>
       </main>
     </div>
   );
