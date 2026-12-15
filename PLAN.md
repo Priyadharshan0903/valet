@@ -136,7 +136,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 - OAuth (dashboard login): `golang.org/x/oauth2`
 - Terminal input without echo (CLI): `golang.org/x/term`
 - Tooling (CI only): `staticcheck`, `govulncheck`
-- Dashboard: Vite + React + TypeScript (TSX), plain CSS modules, a tiny hand-written hash router. No router, component or CSS framework dependencies. The only extra runtime packages are the self-hosted fonts `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (self-hosted because the CSP allows no third-party font origin). Design language: flat, square (2px radius), hairline borders, mono for labels and code, colour only for the one blue and status text. (Decided with the owner: Next.js was considered and rejected, because GitHub Pages is static-only and a static-export Next.js app adds weight without benefit here.)
+- Dashboard: Vite + React + TypeScript (TSX), plain CSS modules, a tiny hand-written hash router. No router, component or CSS framework dependencies. The only extra runtime packages are the self-hosted fonts `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (self-hosted because the CSP allows no third-party font origin) and `simple-icons` (CC0, brand logo paths for secret and request rows; hosts without a logo there fall back to a neutral key glyph). Design language: flat, square (2px radius), hairline borders, mono for labels and code, colour only for the one blue and status text. (Decided with the owner: Next.js was considered and rejected, because GitHub Pages is static-only and a static-export Next.js app adds weight without benefit here.)
 - Local dev: Docker Compose with `amazon/dynamodb-local`
 
 ---

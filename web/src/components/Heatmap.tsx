@@ -68,7 +68,7 @@ export const Heatmap = memo(function Heatmap({
     <section className={s.wrap} data-metric={metric} aria-label="Activity heatmap">
       <header className={s.head}>
         <div>
-          <span className={s.eyebrow}>Activity &middot; last 90 days</span>
+          <span className={s.eyebrow}>Activity over the last 90 days</span>
           <div className={s.summary}>
             <strong>{summary.total.toLocaleString()}</strong> requests, <strong className={s.deniedText}>{summary.denied.toLocaleString()}</strong> denied
           </div>
@@ -84,7 +84,7 @@ export const Heatmap = memo(function Heatmap({
 
       <div className={s.grids}>
         <div>
-          <span className={s.label}>By day</span>
+          <span className={s.label}>Day by day</span>
           <div className={s.calendar}>
             <div className={s.months} style={{ gridTemplateColumns: `repeat(${WEEKS}, var(--cell))` }} aria-hidden>
               {model.months.map((m) => (
@@ -117,7 +117,7 @@ export const Heatmap = memo(function Heatmap({
         </div>
 
         <div className={s.hours}>
-          <span className={s.label}>By weekday and hour</span>
+          <span className={s.label}>When it happens</span>
           <div className={s.hourWrap}>
             <div className={s.rowLabels} aria-hidden>
               {WEEKDAYS.map((d, i) => <span key={d}>{i % 2 === 0 ? d : ""}</span>)}

@@ -1,8 +1,9 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { api, type AuditEntry } from "../api";
+import { BrandIcon } from "../components/BrandIcon";
 import { Heatmap, type Metric } from "../components/Heatmap";
 import {
-  Badge, Button, Chips, EmptyState, ErrorState, PageHeader, T, Tabs, inputClass, selectClass, type Tone,
+  Badge, Method, Button, Chips, EmptyState, ErrorState, PageHeader, T, Tabs, inputClass, selectClass, type Tone,
 } from "../components/ui";
 import { prettyDay } from "../lib/dates";
 import { navigate, useHashParams } from "../lib/router";
@@ -35,7 +36,12 @@ const AuditRow = memo(function AuditRow({ r }: { r: AuditEntry }) {
         {relTime(r.ts)}
         <div className={T.hint}>{r.client_name}</div>
       </td>
-      <td><Badge>{r.method}</Badge> <span className="mono" style={{ overflowWrap: "anywhere" }}>{r.host}{r.path}</span></td>
+      <td>
+        <div className={T.req}>
+          <BrandIcon host={r.host} size={18} />
+          <span><Method>{r.method}</Method> <span className="mono" style={{ overflowWrap: "anywhere" }}>{r.host}{r.path}</span></span>
+        </div>
+      </td>
       <td><Chips items={r.secret_names} /></td>
       <td className={T.nowrap}><Badge tone={decisionTone(r.decision)} dot>{decisionLabel(r.decision)}</Badge></td>
       <td className={T.nowrap}>
@@ -93,7 +99,7 @@ export function AuditPage() {
     <>
       <PageHeader
         title="Audit log"
-        subtitle="Every request, allowed or denied. Entries never contain secret values or request and response bodies. Kept for 90 days."
+        subtitle="Every request Valet has handled, allowed or denied. Secret values and bodies are never logged. Kept for 90 days."
       />
 
       {sm ? (

@@ -1,0 +1,12 @@
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  color: var(--text);
+}
+.fallback {
+  color: var(--text-3);
+}

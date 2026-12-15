@@ -37,6 +37,28 @@ function Icon({ d, size = 18 }: { d: string; size?: number }) {
   );
 }
 
+/** Round gradient avatar. Hue is derived from the name: teal-blue fading to violet. */
+export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const from = 188 + (h % 22);
+  const to = from + 70;
+  return (
+    <span
+      className={s.avatar}
+      aria-hidden
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.42),
+        background: `linear-gradient(140deg, hsl(${from} 68% 56%) 0%, hsl(${to} 72% 40%) 100%)`,
+      }}
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export function Logo() {
   return (
     <span className={s.logo}>
@@ -99,7 +121,7 @@ export function Shell({
           ))}
         </nav>
         <div className={s.sideFoot}>
-          <span className={s.avatar} aria-hidden>{session.github_login.slice(0, 1).toUpperCase()}</span>
+          <Avatar name={session.github_login} />
           <span className={s.who}>
             <span className={s.login}>{session.github_login}</span>
             <span className={s.role}>owner</span>

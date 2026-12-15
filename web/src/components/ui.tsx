@@ -54,10 +54,23 @@ export type Tone = "neutral" | "ok" | "warn" | "bad" | "info";
 export function Badge({ tone = "neutral", dot, children }: { tone?: Tone; dot?: boolean; children: ReactNode }) {
   return (
     <span className={cx(s.badge, tone !== "neutral" && s[tone])}>
-      {dot && <span className={s.dot} />}
+      {dot &&
+        (tone === "ok" ? (
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        ) : (
+          <span className={s.dot} />
+        ))}
       {children}
     </span>
   );
+}
+
+/** HTTP method, fixed width so request paths line up in a column. */
+export function Method({ children }: { children: ReactNode }) {
+  return <span className={s.method}>{children}</span>;
 }
 
 /* ---------- Layout bits ---------- */
@@ -221,6 +234,8 @@ export const T = {
   right: s.right,
   nowrap: s.nowrap,
   btnRow: s.btnRow,
+  identity: s.identity,
+  req: s.req,
   toolbar: s.toolbar,
   toolbarEnd: s.toolbarEnd,
   rowActions: s.rowActions,

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { api, type Approval, type ApprovalStatus } from "../api";
+import { BrandIcon } from "../components/BrandIcon";
 import { useStepUp } from "../components/StepUp";
 import { useToast } from "../components/Toast";
-import { Badge, Button, Chips, EmptyState, ErrorState, PageHeader, T, TableSkeleton, Tabs, type Tone } from "../components/ui";
+import { Badge, Method, Button, Chips, EmptyState, ErrorState, PageHeader, T, TableSkeleton, Tabs, type Tone } from "../components/ui";
 import { useAsync } from "../lib/useAsync";
 import { relTime } from "../lib/validate";
 
@@ -39,7 +40,7 @@ export function ApprovalsPage() {
     <>
       <PageHeader
         title="Approvals"
-        subtitle="Risky calls pause here. An approval is bound to the exact request, works once, and expires after 15 minutes."
+        subtitle="Risky calls wait here until you approve them. Each approval covers one exact request and expires after 15 minutes."
       />
       {list.loading && !list.data ? (
         <TableSkeleton />
@@ -64,8 +65,13 @@ export function ApprovalsPage() {
                     {pending.map((a) => (
                       <tr key={a.approval_id}>
                         <td>
-                          <Badge>{a.method}</Badge> <span className="mono">{a.host}{a.path}</span>
-                          <div className={T.hint}><span className="mono">{a.approval_id}</span></div>
+                          <div className={T.req}>
+                            <BrandIcon host={a.host} size={18} />
+                            <div>
+                              <Method>{a.method}</Method> <span className="mono">{a.host}{a.path}</span>
+                              <div className={T.hint}><span className="mono">{a.approval_id}</span></div>
+                            </div>
+                          </div>
                         </td>
                         <td>{a.client_name}</td>
                         <td><Chips items={a.secret_names} /></td>
@@ -91,7 +97,7 @@ export function ApprovalsPage() {
                 <tbody data-stagger>
                   {history.map((a) => (
                     <tr key={a.approval_id}>
-                      <td><Badge>{a.method}</Badge> <span className="mono">{a.host}{a.path}</span></td>
+                      <td><Method>{a.method}</Method> <span className="mono">{a.host}{a.path}</span></td>
                       <td>{a.client_name}</td>
                       <td><Badge tone={TONE[a.status]} dot>{a.status}</Badge></td>
                       <td className={T.nowrap}>{relTime(a.created_at)}</td>

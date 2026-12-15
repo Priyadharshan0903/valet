@@ -40,7 +40,7 @@ export function ClientsPage() {
     <>
       <PageHeader
         title="Clients"
-        subtitle="Each client has its own key pair. Valet only stores the public key, so a leaked config file is useless without the private key."
+        subtitle="Every client signs its requests with its own key. Valet keeps only the public half, so a leaked config file is useless."
         actions={<Button variant="primary" onClick={() => setDialog({ kind: "create" })}>Register client</Button>}
       />
 

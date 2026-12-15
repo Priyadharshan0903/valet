@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type Location, type SecretMeta, type SecretPolicy } from "../api";
+import { BrandTile } from "../components/BrandIcon";
 import { useStepUp } from "../components/StepUp";
 import { useToast } from "../components/Toast";
 import {
@@ -34,7 +35,7 @@ export function SecretsPage() {
     <>
       <PageHeader
         title="Secrets"
-        subtitle="Store keys once. Agents reference them as placeholders and never see the value. Values are write-only: they cannot be read back from here, the CLI or the API."
+        subtitle="Keys your agents can use without ever seeing them. Values are write-only, so nobody can read one back, including you."
         actions={<Button variant="primary" onClick={() => setDialog({ kind: "create" })}>New secret</Button>}
       />
 
@@ -66,9 +67,14 @@ export function SecretsPage() {
               {list.data?.map((sec) => (
                 <tr key={sec.name}>
                   <td className={T.nowrap}>
-                    <div className="mono">{sec.name}</div>
-                    <div className={T.hint}>
-                      <code>{placeholder(sec.name)}</code><CopyButton text={placeholder(sec.name)} />
+                    <div className={T.identity}>
+                      <BrandTile host={sec.policy.allowed_hosts[0]} size={36} />
+                      <div>
+                        <div className="mono" style={{ fontWeight: 600 }}>{sec.name}</div>
+                        <div className={T.hint}>
+                          <code>{placeholder(sec.name)}</code><CopyButton text={placeholder(sec.name)} />
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className={T.nowrap}>

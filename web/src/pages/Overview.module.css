@@ -1,65 +1,88 @@
 .banner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
-  padding: 14px 16px;
-  margin: -8px 0 32px;
-  border: 1px solid var(--brand-line);
-  border-left: 3px solid var(--brand);
-  background: var(--brand-tint);
-  animation: rise 0.3s var(--ease) both;
-}
-.bannerTitle {
-  margin-top: 6px;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-  margin-bottom: 44px;
-}
-.tile {
-  display: grid;
-  gap: 6px;
-  text-align: left;
-  padding: 16px;
+  padding: 18px 20px;
+  margin: 0 0 40px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r);
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease), background 0.16s var(--ease), transform 0.16s var(--ease);
+  border-radius: var(--r-lg);
+  box-shadow: 0 1px 2px rgb(10 10 14 / 0.05), 0 6px 20px rgb(10 10 14 / 0.05);
+  animation: rise 0.3s var(--ease) both;
 }
-.tile:hover {
-  border-color: var(--brand);
-  background: var(--sunken);
-  transform: translateY(-2px);
+.bannerText {
+  flex: 1;
+  min-width: 0;
 }
-.tileTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.tileName {
+.bannerTitle {
+  font-size: 16px;
   font-weight: 600;
-  font-size: 13px;
+}
+.bannerSub {
+  margin-top: 3px;
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tileHost {
-  font: 13px var(--mono);
-  color: var(--text-2);
+.bannerSub strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.bannerSub .mono {
+  font-size: 12.5px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-bottom: 44px;
+}
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease), background 0.16s var(--ease), transform 0.16s var(--ease),
+    box-shadow 0.16s var(--ease);
+}
+.tile:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgb(10 10 14 / 0.07);
+}
+.tileBody {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.tileName {
+  font-weight: 600;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tileMeta {
   font-size: 12.5px;
   color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
+.tileOn,
+.tileOn:hover {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+  transform: none;
+}
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -83,7 +106,6 @@
 .feed li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 11px 0;
   border-bottom: 1px solid var(--border);
@@ -121,12 +143,6 @@
   }
 }
 
-.tileOn,
-.tileOn:hover {
-  border-color: var(--brand);
-  background: var(--brand-tint);
-  box-shadow: inset 0 0 0 1px var(--brand);
-}
 .filterRow {
   display: flex;
   align-items: center;
