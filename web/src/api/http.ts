@@ -5,6 +5,8 @@
 //   - POST /auth/logout
 //   - PUT  /admin/secrets/{name}     -> body { value, policy } (rotate sends value only)
 //   - POST /admin/approvals/{id}/deny, /approve
+//   - GET  /admin/audit?client_id&secret&decision&day&q&cursor&limit -> { items, next_cursor, total }
+//   - GET  /admin/audit/summary?client_id&secret -> daily and weekday x hour counts (see AuditSummary)
 
 import type { AdminApi, Session } from "./types";
 
@@ -71,11 +73,15 @@ export function createHttpApi(base: string): AdminApi {
     approve: (id) => call("POST", `/admin/approvals/${enc(id)}/approve`),
     deny: (id) => call("POST", `/admin/approvals/${enc(id)}/deny`),
 
-    listAudit: (f) => {
+    listAudit: (query = {}) => {
       const q = new URLSearchParams();
-      if (f?.client_id) q.set("client_id", f.client_id);
-      if (f?.since) q.set("since", f.since);
+      for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
       return call("GET", `/admin/audit?${q}`);
+    },
+    auditSummary: (f = {}) => {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(f)) if (v) q.set(k, String(v));
+      return call("GET", `/admin/audit/summary?${q}`);
     },
   };
 }

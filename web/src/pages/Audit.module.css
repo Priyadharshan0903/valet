@@ -1,0 +1,39 @@
+.heatPlaceholder {
+  height: 330px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--bg) 50%, var(--sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.skelRow {
+  padding: 18px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.skelRow:last-child {
+  border-bottom: 0;
+}
+.skelRow span {
+  display: block;
+  height: 14px;
+  width: min(520px, 70%);
+  background: var(--sunken);
+}
+.more {
+  padding: 22px 0 8px;
+  text-align: center;
+  font: 12.5px var(--mono);
+  color: var(--text-3);
+}
+
+/* previous rows stay visible (dimmed) while a new filter loads, instead of flashing a skeleton */
+.stale {
+  opacity: 0.5;
+  pointer-events: none;
+  transition: opacity 0.15s var(--ease) 0.12s;
+}

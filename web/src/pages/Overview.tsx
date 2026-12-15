@@ -32,11 +32,12 @@ function tone(d: AuditEntry["decision"]) {
 export function OverviewPage({ login }: { login: string }) {
   const secrets = useAsync(() => api.listSecrets());
   const approvals = useAsync(() => api.listApprovals());
-  const audit = useAsync(() => api.listAudit());
+  const [picked, setPicked] = useState<string | null>(null);
+  const audit = useAsync(() => api.listAudit({ limit: 5, secret: picked ?? undefined }), [picked]);
   const [snippet, setSnippet] = useState<SnippetKey>("cli");
 
   const waiting = approvals.data?.filter((a) => a.status === "pending") ?? [];
-  const recent = (audit.data ?? []).slice(0, 5);
+  const recent = audit.data?.items ?? [];
   const active = (t: string | null) => t !== null && Date.now() - new Date(t).getTime() < DAY;
 
   return (
@@ -63,7 +64,8 @@ export function OverviewPage({ login }: { login: string }) {
           {(secrets.data ?? []).map((sec) => {
             const live = active(sec.last_used_at);
             return (
-              <button key={sec.name} className={s.tile} onClick={() => navigate("secrets")}>
+              <button key={sec.name} className={`${s.tile} ${picked === sec.name ? s.tileOn : ""}`} aria-pressed={picked === sec.name}
+                onClick={() => setPicked(picked === sec.name ? null : sec.name)}>
                 <span className={s.tileTop}>
                   <span className={`mono ${s.tileName}`}>{sec.name}</span>
                   <Badge tone={live ? "ok" : "neutral"} dot>{live ? "In use" : "Idle"}</Badge>
@@ -91,12 +93,18 @@ export function OverviewPage({ login }: { login: string }) {
           </div>
         </section>
         <section>
-          <SectionHead title="Recent activity" action={<button className={T.linkBtn} onClick={() => navigate("audit")}>Audit log &rarr;</button>} />
+          <SectionHead title="Recent activity" action={<button className={T.linkBtn} onClick={() => navigate("audit", picked ? { secret: picked } : {})}>{picked ? "Open in audit log" : "Audit log"} &rarr;</button>} />
+          {picked && (
+            <div className={s.filterRow}>
+              <span className={T.eyebrow}>Filtered by</span>
+              <button className={s.filterChip} onClick={() => setPicked(null)} aria-label={`Clear filter ${picked}`}>{picked} &times;</button>
+            </div>
+          )}
           <div className={s.panel}>
             {recent.length === 0 ? (
-              <EmptyState title="No activity yet" />
+              <EmptyState title={picked ? `No activity for ${picked}` : "No activity yet"} />
             ) : (
-              <ul className={s.feed} data-stagger>
+              <ul className={s.feed} data-stagger key={picked ?? "all"}>
                 {recent.map((r) => (
                   <li key={r.id}>
                     <span className={s.feedMain}>

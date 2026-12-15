@@ -15,7 +15,7 @@ type Auth = { state: "loading" } | { state: "out"; error?: string } | { state: "
 
 export function App() {
   const [auth, setAuth] = useState<Auth>({ state: "loading" });
-  const route = useRoute();
+  const { route, canGoBack } = useRoute();
 
   useEffect(() => {
     api.getSession().then(
@@ -49,7 +49,7 @@ export function App() {
   return (
     <ToastProvider>
       <StepUpProvider>
-        <Shell route={route} session={auth.session} onLogout={logout}>
+        <Shell route={route} canGoBack={canGoBack} session={auth.session} onLogout={logout}>
           {route === "overview" && <OverviewPage login={auth.session.github_login} />}
           {route === "secrets" && <SecretsPage />}
           {route === "clients" && <ClientsPage />}

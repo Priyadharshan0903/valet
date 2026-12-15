@@ -195,7 +195,8 @@ CLI uses IAM SigV4. Dashboard uses session cookie + `X-CSRF-Token` + Origin chec
 - `PATCH /admin/clients/{id}/scope` **[passkey]** when widening scope; narrowing needs no passkey
 - `POST /admin/clients/{id}/revoke`: **no passkey on purpose.** Sets `status=disabled`, bumps `token_version`. Revoking must be one click.
 - `GET /admin/approvals`, `POST /admin/approvals/{id}/approve` **[passkey]**, `POST /admin/approvals/{id}/deny`
-- `GET /admin/audit?client_id=&since=`
+- `GET /admin/audit?client_id=&secret=&decision=&day=&q=&cursor=&limit=`: newest first, **cursor-paged** (default 50, max 200). Filters run server-side. Returns `{ items, next_cursor, total }`; `next_cursor` is null on the last page. The dashboard loads pages on scroll (auto up to 500 rows, then a button). `decision` is `allowed`, `denied` or `pending_approval`; `day` is a local calendar date.
+- `GET /admin/audit/summary?client_id=&secret=`: pre-aggregated counts for the heatmap and tab counts so the browser never downloads raw rows for charts: `{ total, allowed, denied, pending, days: [{day,total,denied}], hours: [{weekday,hour,total,denied}] }` over the 90-day retention window. Bucket days and hours in the owner's timezone (send it as a `tz` parameter or store it with the admin record). DynamoDB note: the audit table is keyed by `client_id` + `ts`, so an all-clients query needs a GSI (or a daily rollup item per client written at audit time); decide this in phase 6.
 
 ---
 

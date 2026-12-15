@@ -11,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import s from "./ui.module.css";
 import { useToast } from "./Toast";
 
@@ -171,7 +172,8 @@ function MoreChip({ items, hidden, mono, label }: { items: string[]; hidden: num
       >
         +{hidden}
       </button>
-      {pos && (
+      {pos &&
+        createPortal(
         <div id={id} className={s.pop} role="dialog" aria-label={label} style={{ top: pos.top, left: pos.left }}
           onMouseEnter={open} onMouseLeave={closeSoon}>
           <div className={s.popHead}>{label} <span>{items.length}</span></div>
@@ -181,7 +183,9 @@ function MoreChip({ items, hidden, mono, label }: { items: string[]; hidden: num
             ))}
           </ul>
         </div>
-      )}
+        ,
+          document.body,
+        )}
     </>
   );
 }
@@ -217,6 +221,8 @@ export const T = {
   right: s.right,
   nowrap: s.nowrap,
   btnRow: s.btnRow,
+  toolbar: s.toolbar,
+  toolbarEnd: s.toolbarEnd,
   rowActions: s.rowActions,
   eyebrow: s.eyebrow,
   linkBtn: s.linkBtn,
@@ -247,6 +253,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
 }
 
 export const inputClass = s.input;
+export const selectClass = `${s.input} ${s.select}`;
 
 export function CheckGroup<V extends string>({
   options,

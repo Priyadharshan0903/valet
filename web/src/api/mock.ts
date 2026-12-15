@@ -15,8 +15,11 @@ import type {
   Session,
 } from "./types";
 
-const delay = <T,>(v: T, ms = 220): Promise<T> =>
-  new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
+// Simulated network time. Fast by default so the UI feels like the real thing
+// on localhost; set VITE_MOCK_LATENCY=250 to see loading states and test slow links.
+const LATENCY = Number(import.meta.env.VITE_MOCK_LATENCY ?? 25);
+const delay = <T,>(v: T, _legacyMs?: number): Promise<T> =>
+  new Promise((r) => setTimeout(() => r(structuredClone(v)), LATENCY));
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const ahead = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
@@ -165,7 +168,69 @@ const seedAudit = (): AuditEntry[] => {
     source_ip: i % 3 === 0 ? "203.0.113.24" : "198.51.100.7",
   }));
 };
-let audit: AuditEntry[] = seedAudit();
+// 90 days of deterministic fake history so the heatmap has a shape: quiet
+// weekends, working-hours traffic, and one incident burst of denied calls.
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const CALLS = [
+  { client_id: "cli_claudecode", secret: "GITHUB_TOKEN", method: "GET", host: "api.github.com", path: "/user/repos" },
+  { client_id: "cli_claudecode", secret: "GITHUB_TOKEN", method: "GET", host: "api.github.com", path: "/repos/example/app/pulls" },
+  { client_id: "cli_claudecode", secret: "STRIPE_KEY", method: "GET", host: "api.stripe.com", path: "/v1/charges" },
+  { client_id: "cli_ciscript", secret: "SLACK_BOT_TOKEN", method: "POST", host: "slack.com", path: "/api/chat.postMessage" },
+];
+const DENIALS = ["route_not_allowed", "host_not_allowed", "secret_not_permitted", "placeholder_location_denied", "rate_limited", "ssrf_blocked"];
+
+function genHistory(): AuditEntry[] {
+  const rnd = mulberry32(7);
+  const names = Object.fromEntries(clients.map((c) => [c.client_id, c.name]));
+  const out: AuditEntry[] = [];
+  let n = 0;
+  for (let d = 1; d < 90; d++) {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - d);
+    const weekend = day.getDay() === 0 || day.getDay() === 6;
+    const incident = d >= 31 && d <= 33;
+    let count = Math.floor((weekend ? 4 : 22) * (0.4 + rnd() * 1.2));
+    if (incident) count *= 3;
+    for (let i = 0; i < count; i++) {
+      let hour = weekend ? Math.floor(rnd() * 24) : Math.floor(9 + rnd() * 10);
+      if (!weekend && rnd() < 0.1) hour = Math.floor(rnd() * 9);
+      const ts = new Date(day.getTime() + hour * 3600_000 + Math.floor(rnd() * 3600) * 1000);
+      const call = CALLS[Math.floor(rnd() * CALLS.length)]!;
+      const denied = rnd() < (incident ? 0.55 : 0.1);
+      out.push({
+        id: `req_h${n++}`,
+        ts: ts.toISOString(),
+        client_id: call.client_id,
+        client_name: names[call.client_id] ?? call.client_id,
+        secret_names: [call.secret],
+        method: call.method,
+        host: call.host,
+        path: call.path,
+        decision: denied ? (`denied:${DENIALS[Math.floor(rnd() * DENIALS.length)]}` as AuditEntry["decision"]) : "allowed",
+        upstream_status: denied ? null : 200,
+        latency_ms: denied ? 3 + Math.floor(rnd() * 10) : 120 + Math.floor(rnd() * 300),
+        source_ip: "198.51.100.7",
+      });
+    }
+  }
+  return out.sort((a, b) => (a.ts < b.ts ? 1 : -1));
+}
+
+let audit: AuditEntry[] = [...seedAudit(), ...genHistory()];
+
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function must<T>(v: T | undefined, what: string): T {
   if (v === undefined) throw new Error(`${what} not found`);
@@ -280,11 +345,48 @@ export function createMockApi(): AdminApi {
       return delay(next);
     },
 
-    async listAudit(filter) {
-      let rows = audit;
-      if (filter?.client_id) rows = rows.filter((r) => r.client_id === filter.client_id);
-      if (filter?.since) rows = rows.filter((r) => r.ts >= filter.since!);
-      return delay(rows);
+    async listAudit(query = {}) {
+      const { client_id, secret, decision, day, q, cursor, limit = 50 } = query;
+      const needle = q?.trim().toLowerCase();
+      const rows = audit.filter((r) => {
+        if (client_id && r.client_id !== client_id) return false;
+        if (secret && !r.secret_names.includes(secret)) return false;
+        if (decision === "allowed" && r.decision !== "allowed") return false;
+        if (decision === "pending_approval" && r.decision !== "pending_approval") return false;
+        if (decision === "denied" && !r.decision.startsWith("denied")) return false;
+        if (day && localDay(new Date(r.ts)) !== day) return false;
+        return !needle || `${r.host}${r.path} ${r.secret_names.join(" ")} ${r.decision}`.toLowerCase().includes(needle);
+      });
+      const start = cursor ? Number(cursor) : 0;
+      const end = start + limit;
+      return delay({ items: rows.slice(start, end), next_cursor: end < rows.length ? String(end) : null, total: rows.length }, 260);
+    },
+    async auditSummary(filter) {
+      const rows = audit.filter(
+        (r) => (!filter?.client_id || r.client_id === filter.client_id) && (!filter?.secret || r.secret_names.includes(filter.secret)),
+      );
+      const days = new Map<string, { day: string; total: number; denied: number }>();
+      const hours = new Map<string, { weekday: number; hour: number; total: number; denied: number }>();
+      let allowed = 0, denied = 0, pending = 0;
+      for (const r of rows) {
+        const t = new Date(r.ts);
+        const isDenied = r.decision.startsWith("denied");
+        if (r.decision === "allowed") allowed++;
+        else if (isDenied) denied++;
+        else pending++;
+        const dk = localDay(t);
+        const d = days.get(dk) ?? { day: dk, total: 0, denied: 0 };
+        d.total++;
+        if (isDenied) d.denied++;
+        days.set(dk, d);
+        const weekday = (t.getDay() + 6) % 7;
+        const hk = `${weekday}-${t.getHours()}`;
+        const h = hours.get(hk) ?? { weekday, hour: t.getHours(), total: 0, denied: 0 };
+        h.total++;
+        if (isDenied) h.denied++;
+        hours.set(hk, h);
+      }
+      return delay({ total: rows.length, allowed, denied, pending, days: [...days.values()], hours: [...hours.values()] }, 200);
     },
   };
 }

@@ -72,6 +72,39 @@ export interface AuditEntry {
   source_ip: string;
 }
 
+export interface AuditQuery {
+  client_id?: string;
+  /** only entries that used this secret */
+  secret?: string;
+  decision?: "allowed" | "denied" | "pending_approval";
+  /** local calendar day, YYYY-MM-DD */
+  day?: string;
+  /** substring match on host, path, secret names and decision */
+  q?: string;
+  /** opaque; pass the previous page's next_cursor */
+  cursor?: string;
+  limit?: number;
+}
+
+export interface AuditPage {
+  items: AuditEntry[];
+  /** null when there are no more pages */
+  next_cursor: string | null;
+  /** matches for this query across all pages */
+  total: number;
+}
+
+/** Pre-aggregated counts so the dashboard never downloads the raw log for charts. */
+export interface AuditSummary {
+  total: number;
+  allowed: number;
+  denied: number;
+  pending: number;
+  days: Array<{ day: string; total: number; denied: number }>;
+  /** weekday 0 = Monday ... 6 = Sunday, hour 0..23 */
+  hours: Array<{ weekday: number; hour: number; total: number; denied: number }>;
+}
+
 export interface Session {
   github_login: string;
   github_id: number;
@@ -119,5 +152,6 @@ export interface AdminApi {
   approve(id: string): Promise<Approval>;
   deny(id: string): Promise<Approval>;
 
-  listAudit(filter?: { client_id?: string; since?: string }): Promise<AuditEntry[]>;
+  listAudit(query?: AuditQuery): Promise<AuditPage>;
+  auditSummary(filter?: { client_id?: string; secret?: string }): Promise<AuditSummary>;
 }

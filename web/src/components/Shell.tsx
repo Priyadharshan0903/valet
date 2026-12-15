@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, IS_MOCK, type Session } from "../api";
-import { ROUTES, navigate, type RouteId } from "../lib/router";
+import { ROUTES, goBack, navigate, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { Button } from "./ui";
 import s from "./Shell.module.css";
@@ -61,11 +61,13 @@ export function ThemeToggle() {
 
 export function Shell({
   route,
+  canGoBack,
   session,
   onLogout,
   children,
 }: {
   route: RouteId;
+  canGoBack: boolean;
   session: Session;
   onLogout: () => void;
   children: ReactNode;
@@ -109,7 +111,16 @@ export function Shell({
         </div>
       </aside>
       <main id="main" className={s.main}>
-        <div key={route} className={s.content}>{children}</div>
+        <div key={route} className={s.content}>
+          {route !== "overview" && (
+            <button type="button" className={s.back} onClick={() => goBack(canGoBack)}
+              title={canGoBack ? "Back (Alt + Left)" : "Back to Home"}>
+              <Icon size={16} d="M19 12H5M11 18l-6-6 6-6" />
+              {canGoBack ? "Back" : "Home"}
+            </button>
+          )}
+          {children}
+        </div>
       </main>
     </div>
   );

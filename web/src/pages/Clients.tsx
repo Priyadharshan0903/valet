@@ -68,7 +68,6 @@ export function ClientsPage() {
                   <th>Status</th>
                   <th>Secrets</th>
                   <th>Routes</th>
-                  <th>Rate</th>
                   <th>Last seen</th>
                   <th />
                 </tr>
@@ -90,8 +89,10 @@ export function ClientsPage() {
                         <Chips items={cl.scope.routes} max={1} label="Allowed routes"
                           empty={<Badge tone="info">All routes</Badge>} />
                       </td>
-                      <td className={T.nowrap}><span className="mono">{cl.scope.rate_limit_per_min}/min</span></td>
-                      <td className={T.nowrap}>{relTime(cl.last_seen_at)}</td>
+                      <td className={T.nowrap}>
+                        {relTime(cl.last_seen_at)}
+                        <div className={T.hint}><span className="mono">{cl.scope.rate_limit_per_min}/min limit</span></div>
+                      </td>
                       <td className={T.right}>
                         <span className={`${T.btnRow} ${T.rowActions}`}>
                           <Button size="sm" onClick={() => setDialog({ kind: "scope", client: cl })} disabled={!active}>Edit access</Button>
@@ -103,7 +104,7 @@ export function ClientsPage() {
                   );
                 })}
                 {shown.length === 0 && (
-                  <tr><td colSpan={7}><EmptyState title="Nothing here" body="No clients match this filter." /></td></tr>
+                  <tr><td colSpan={6}><EmptyState title="Nothing here" body="No clients match this filter." /></td></tr>
                 )}
               </tbody>
             </table>

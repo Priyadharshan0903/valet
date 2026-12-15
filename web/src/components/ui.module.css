@@ -365,7 +365,7 @@ textarea.input {
   flex-wrap: nowrap;
 }
 .chipText {
-  max-width: 120px;
+  max-width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -550,4 +550,37 @@ textarea.input {
   to {
     background-position: -200% 0;
   }
+}
+
+/* ---------- Toolbar and select ---------- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+}
+.toolbar > * {
+  flex: none;
+}
+.toolbar .grow {
+  flex: 1;
+  min-width: 0;
+}
+.toolbarEnd {
+  margin-left: auto;
+}
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  min-height: 34px;
+  padding-right: 32px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a94' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+.toolbar .input {
+  height: 34px;
 }
