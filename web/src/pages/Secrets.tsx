@@ -1,0 +1,314 @@
+import { useState } from "react";
+import { api, type Location, type SecretMeta, type SecretPolicy } from "../api";
+import { useStepUp } from "../components/StepUp";
+import { useToast } from "../components/Toast";
+import {
+  Badge, Button, CheckGroup, Chips, ConfirmModal, CopyButton, EmptyState, ErrorState, Field, Modal,
+  Notice, PageHeader, T, TableSkeleton, inputClass,
+} from "../components/ui";
+import { useAsync } from "../lib/useAsync";
+import { placeholder, relTime, splitLines, validatePolicy, validateSecretName } from "../lib/validate";
+
+const LOCATIONS: Array<{ value: Location; label: string }> = [
+  { value: "headers", label: "Headers" },
+  { value: "query", label: "Query" },
+  { value: "body", label: "Body" },
+];
+
+type Dialog =
+  | { kind: "create" }
+  | { kind: "rotate"; secret: SecretMeta }
+  | { kind: "policy"; secret: SecretMeta }
+  | { kind: "delete"; secret: SecretMeta }
+  | null;
+
+export function SecretsPage() {
+  const list = useAsync(() => api.listSecrets());
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const toast = useToast();
+  const stepUp = useStepUp();
+  const close = () => setDialog(null);
+  const done = (msg: string) => (toast(msg), list.reload());
+
+  return (
+    <>
+      <PageHeader
+        title="Secrets"
+        subtitle="Store keys once. Agents reference them as placeholders and never see the value. Values are write-only: they cannot be read back from here, the CLI or the API."
+        actions={<Button variant="primary" onClick={() => setDialog({ kind: "create" })}>New secret</Button>}
+      />
+
+      {list.loading && !list.data ? (
+        <TableSkeleton />
+      ) : list.error ? (
+        <ErrorState message={list.error} retry={list.reload} />
+      ) : list.data && list.data.length === 0 ? (
+        <div className={T.wrap}>
+          <EmptyState
+            title="No secrets yet"
+            body="Add your first API key. It is encrypted with KMS before it is stored."
+            action={<Button variant="primary" onClick={() => setDialog({ kind: "create" })}>New secret</Button>}
+          />
+        </div>
+      ) : (
+        <div className={T.wrap}>
+          <table className={T.table}>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Value</th>
+                <th>Allowed hosts</th>
+                <th>Placeholders in</th>
+                <th>Last used</th>
+                <th className={T.right}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.data?.map((sec) => (
+                <tr key={sec.name}>
+                  <td>
+                    <div className="mono">{sec.name}</div>
+                    <div className={T.hint}>
+                      <code>{placeholder(sec.name)}</code><CopyButton text={placeholder(sec.name)} />
+                    </div>
+                  </td>
+                  <td>
+                    <span className="mono" aria-label={`Ends in ${sec.fingerprint}`}>••••{sec.fingerprint}</span>
+                    <div className={T.hint}>v{sec.version}{sec.rotated_at ? `, rotated ${relTime(sec.rotated_at)}` : ""}</div>
+                  </td>
+                  <td><Chips items={sec.policy.allowed_hosts} /></td>
+                  <td>
+                    <Chips items={sec.policy.allowed_in} mono={false} />
+                    {sec.policy.approval_routes.length > 0 && (
+                      <div style={{ marginTop: 4 }}><Badge tone="warn">approval on {sec.policy.approval_routes.length} route{sec.policy.approval_routes.length === 1 ? "" : "s"}</Badge></div>
+                    )}
+                  </td>
+                  <td>{relTime(sec.last_used_at)}</td>
+                  <td className={T.right}>
+                    <Button size="sm" onClick={() => setDialog({ kind: "policy", secret: sec })}>Policy</Button>{" "}
+                    <Button size="sm" onClick={() => setDialog({ kind: "rotate", secret: sec })}>Rotate</Button>{" "}
+                    <Button size="sm" variant="danger" onClick={() => setDialog({ kind: "delete", secret: sec })}>Delete</Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {dialog?.kind === "create" && (
+        <CreateModal onClose={close} onSaved={() => (close(), done("Secret created"))} />
+      )}
+      {dialog?.kind === "rotate" && (
+        <RotateModal secret={dialog.secret} onClose={close} onSaved={() => (close(), done("Secret rotated"))} />
+      )}
+      {dialog?.kind === "policy" && (
+        <PolicyModal secret={dialog.secret} onClose={close} onSaved={() => (close(), done("Policy updated"))} />
+      )}
+      {dialog?.kind === "delete" && (
+        <ConfirmModal
+          title={`Delete ${dialog.secret.name}?`}
+          description="Clients that use this secret will start getting secret_not_permitted. This cannot be undone."
+          confirmLabel="Delete secret"
+          onClose={close}
+          onConfirm={async () => {
+            if (!(await stepUp(`Delete secret ${dialog.secret.name}`))) return;
+            await api.deleteSecret(dialog.secret.name);
+            done("Secret deleted");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/* ---------- Shared policy fields ---------- */
+
+interface PolicyDraft {
+  hosts: string;
+  routes: string;
+  allowedIn: Location[];
+  approval: string;
+}
+
+const toDraft = (p: SecretPolicy): PolicyDraft => ({
+  hosts: p.allowed_hosts.join("\n"),
+  routes: p.allowed_routes.join("\n"),
+  allowedIn: p.allowed_in,
+  approval: p.approval_routes.join("\n"),
+});
+
+const fromDraft = (d: PolicyDraft): SecretPolicy => ({
+  allowed_hosts: splitLines(d.hosts),
+  allowed_routes: splitLines(d.routes),
+  allowed_in: d.allowedIn,
+  approval_routes: splitLines(d.approval),
+});
+
+function PolicyFields({ draft, set }: { draft: PolicyDraft; set: (d: PolicyDraft) => void }) {
+  const warnBody = draft.allowedIn.includes("body") || draft.allowedIn.includes("query");
+  return (
+    <>
+      <Field label="Allowed hosts" hint="One per line. Exact hostnames only, no wildcards.">
+        {(id) => (
+          <textarea id={id} className={inputClass} value={draft.hosts} placeholder="api.github.com"
+            onChange={(e) => set({ ...draft, hosts: e.target.value })} />
+        )}
+      </Field>
+      <Field label="Allowed routes" hint='One per line, like "GET /user/repos". "*" matches exactly one path segment.'>
+        {(id) => (
+          <textarea id={id} className={inputClass} value={draft.routes} placeholder={"GET /user/repos\nPOST /repos/*/issues"}
+            onChange={(e) => set({ ...draft, routes: e.target.value })} />
+        )}
+      </Field>
+      <Field label="Placeholders allowed in" hint="Headers only is the safe default.">
+        {() => (
+          <CheckGroup label="Placeholder locations" options={LOCATIONS} value={draft.allowedIn}
+            onChange={(allowedIn) => set({ ...draft, allowedIn })} />
+        )}
+      </Field>
+      {warnBody && (
+        <Notice>
+          Allowing body or query lets an agent write the placeholder into content that gets published (for example an issue body).
+          Keep this off unless you need it.
+        </Notice>
+      )}
+      <Field label="Routes that need approval" hint="Optional. Matching calls pause until you approve them with a passkey.">
+        {(id) => (
+          <textarea id={id} className={inputClass} value={draft.approval} placeholder="POST /repos/*/issues"
+            onChange={(e) => set({ ...draft, approval: e.target.value })} />
+        )}
+      </Field>
+    </>
+  );
+}
+
+/* ---------- Dialogs ---------- */
+
+function ValueField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Field label="Secret value" hint="Write-only. Stored encrypted, never shown again.">
+      {(id) => (
+        <input id={id} className={inputClass} type="password" autoComplete="off" spellCheck={false}
+          value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </Field>
+  );
+}
+
+function useSubmit(run: () => Promise<void>) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return {
+    busy,
+    error,
+    setError,
+    submit: async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        await run();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Something went wrong.");
+      } finally {
+        setBusy(false);
+      }
+    },
+  };
+}
+
+function CreateModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const stepUp = useStepUp();
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [draft, setDraft] = useState<PolicyDraft>({ hosts: "", routes: "", allowedIn: ["headers"], approval: "" });
+  const nameErr = name ? validateSecretName(name) : null;
+  const f = useSubmit(async () => {
+    const policy = fromDraft(draft);
+    const err = validateSecretName(name) ?? (value ? null : "Enter the secret value.") ?? validatePolicy(policy);
+    if (err) return f.setError(err);
+    if (!(await stepUp(`Create secret ${name}`))) return;
+    await api.putSecret({ name, value, policy });
+    setValue(""); // drop our copy immediately
+    onSaved();
+  });
+
+  return (
+    <Modal
+      title="New secret"
+      description="Agents will reference it as a placeholder; the real value is injected only inside Valet."
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={f.busy} onClick={f.submit}>Create secret</Button>
+        </>
+      }
+    >
+      <Field label="Name" error={nameErr} hint={name && !nameErr ? `Placeholder: ${placeholder(name)}` : "Example: GITHUB_TOKEN"}>
+        {(id) => <input id={id} className={inputClass} value={name} autoComplete="off" spellCheck={false}
+          onChange={(e) => setName(e.target.value.toUpperCase())} />}
+      </Field>
+      <ValueField value={value} onChange={setValue} />
+      <PolicyFields draft={draft} set={setDraft} />
+      {f.error && <p role="alert" style={{ color: "var(--bad)", marginBottom: 12 }}>{f.error}</p>}
+    </Modal>
+  );
+}
+
+function RotateModal({ secret, onClose, onSaved }: { secret: SecretMeta; onClose: () => void; onSaved: () => void }) {
+  const stepUp = useStepUp();
+  const [value, setValue] = useState("");
+  const f = useSubmit(async () => {
+    if (!value) return f.setError("Enter the new secret value.");
+    if (!(await stepUp(`Rotate secret ${secret.name}`))) return;
+    await api.rotateSecret(secret.name, value);
+    setValue("");
+    onSaved();
+  });
+  return (
+    <Modal
+      title={`Rotate ${secret.name}`}
+      description="The old version is kept for 24 hours so you can roll back, then deleted."
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={f.busy} onClick={f.submit}>Rotate</Button>
+        </>
+      }
+    >
+      <ValueField value={value} onChange={setValue} />
+      {f.error && <p role="alert" style={{ color: "var(--bad)", marginBottom: 12 }}>{f.error}</p>}
+    </Modal>
+  );
+}
+
+function PolicyModal({ secret, onClose, onSaved }: { secret: SecretMeta; onClose: () => void; onSaved: () => void }) {
+  const stepUp = useStepUp();
+  const [draft, setDraft] = useState(() => toDraft(secret.policy));
+  const f = useSubmit(async () => {
+    const policy = fromDraft(draft);
+    const err = validatePolicy(policy);
+    if (err) return f.setError(err);
+    if (!(await stepUp(`Change policy for ${secret.name}`))) return;
+    await api.updatePolicy(secret.name, policy);
+    onSaved();
+  });
+  return (
+    <Modal
+      title={`Policy for ${secret.name}`}
+      description="Deny by default: a request must match a host and a route here to use this secret."
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={f.busy} onClick={f.submit}>Save policy</Button>
+        </>
+      }
+    >
+      <PolicyFields draft={draft} set={setDraft} />
+      {f.error && <p role="alert" style={{ color: "var(--bad)", marginBottom: 12 }}>{f.error}</p>}
+    </Modal>
+  );
+}

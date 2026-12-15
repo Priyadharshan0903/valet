@@ -1,0 +1,27 @@
+.stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 100;
+  display: grid;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 40px));
+}
+.toast {
+  padding: 10px 14px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  animation: in 0.15s ease-out;
+}
+.bad {
+  background: var(--bad);
+  color: #fff;
+}
+@keyframes in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
