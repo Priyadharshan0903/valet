@@ -310,7 +310,7 @@ Concept: Go project layout and local dev loop.
 - [x] `cmd/valet` serves `GET /healthz` locally (default `127.0.0.1:8787`; 8080 clashes with a local Jenkins)
 - [x] `docker-compose.yml` with DynamoDB Local; `make dev` starts both (image overridable with `DYNAMODB_IMAGE` in `.env` for networks that block Docker Hub; see README)
 - [x] `KeyProvider` and `SecretStore` interfaces; `LocalKeyProvider` (dev only) and in-memory store
-- [ ] GitHub Actions CI: build, `go test ./...`, `go vet`, `staticcheck`, `govulncheck` (`.github/workflows/go.yml` written; green run pending. The Go module proxy is blocked on the dev laptop, so staticcheck and govulncheck only run in CI)
+- [x] GitHub Actions CI: build, `go test ./...`, `go vet`, `staticcheck`, `govulncheck` (`.github/workflows/go.yml`; CI uses the latest Go 1.27 patch so govulncheck sees stdlib fixes. The Go module proxy is blocked on the dev laptop, so staticcheck and govulncheck only run in CI)
 - **Done when:** `make dev` runs, `/healthz` returns 200, CI is green.
 
 ### Phase 1: Vault

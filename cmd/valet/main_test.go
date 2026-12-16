@@ -60,6 +60,24 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
+func TestLoggerRedactsSecrets(t *testing.T) {
+	var buf strings.Builder
+	newLogger(&buf).Info("test",
+		"Authorization", "Bearer ghp_TESTONLY000000000000000000000000000",
+		"api_token", "tok-TESTONLY",
+		"SECRET_VALUE", "sv-TESTONLY",
+		"masterKey", "mk-TESTONLY",
+		"addr", "127.0.0.1:8787",
+	)
+	out := buf.String()
+	if strings.Contains(out, "TESTONLY") {
+		t.Fatalf("log leaked a secret: %s", out)
+	}
+	if !strings.Contains(out, `"addr":"127.0.0.1:8787"`) {
+		t.Fatalf("ordinary field missing: %s", out)
+	}
+}
+
 func TestRunRefusesUnwiredModes(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -84,11 +102,15 @@ func TestServeAnswersAndShutsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ln.Close() })
+	handler := testApp(t).routes()
 	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, testApp(t).routes(), discardLogger()) }()
+	go func() { done <- serve(ctx, ln, handler, discardLogger()) }()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/healthz")
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + ln.Addr().String() + "/healthz")
 	if err != nil {
 		t.Fatal(err)
 	}

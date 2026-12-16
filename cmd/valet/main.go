@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,7 +20,7 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger := newLogger(os.Stderr)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -33,6 +35,21 @@ func main() {
 		logger.Error("valet stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+// newLogger writes JSON logs and redacts attributes named like a secret (S5).
+func newLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{ReplaceAttr: redact}))
+}
+
+func redact(_ []string, a slog.Attr) slog.Attr {
+	k := strings.ToLower(a.Key)
+	for _, s := range []string{"secret", "token", "key", "authorization"} {
+		if strings.Contains(k, s) {
+			return slog.String(a.Key, "[REDACTED]")
+		}
+	}
+	return a
 }
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

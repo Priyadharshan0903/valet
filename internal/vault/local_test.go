@@ -44,8 +44,14 @@ func TestLocalKeyProviderRoundTrip(t *testing.T) {
 func TestLocalKeyProviderKeysAreUnique(t *testing.T) {
 	p := newTestProvider(t)
 	encCtx := map[string]string{"app": "valet", "secret": "A"}
-	k1, e1, _ := p.GenerateDataKey(context.Background(), encCtx)
-	k2, e2, _ := p.GenerateDataKey(context.Background(), encCtx)
+	k1, e1, err := p.GenerateDataKey(context.Background(), encCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k2, e2, err := p.GenerateDataKey(context.Background(), encCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if bytes.Equal(k1, k2) || bytes.Equal(e1, e2) {
 		t.Fatal("two calls returned the same data key")
 	}

@@ -90,7 +90,10 @@ func TestMemStoreCopiesData(t *testing.T) {
 	rec.Previous.EncryptedDataKey[0] = 'X'
 	rec.Policy.AllowedHosts[0] = "evil.example"
 
-	got, _ := s.Get(ctx, "A")
+	got, err := s.Get(ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Current.Ciphertext[0] == 'X' || got.Previous.EncryptedDataKey[0] == 'X' || got.Policy.AllowedHosts[0] == "evil.example" {
 		t.Fatal("store shares memory with the record passed to Put")
 	}
@@ -98,14 +101,22 @@ func TestMemStoreCopiesData(t *testing.T) {
 	// Mutating a record returned by Get must not change the store either.
 	got.Current.Nonce[0] = 0xFF
 	got.Policy.AllowedIn[0] = "body"
-	again, _ := s.Get(ctx, "A")
+	again, err := s.Get(ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if again.Current.Nonce[0] == 0xFF || again.Policy.AllowedIn[0] == "body" {
 		t.Fatal("store shares memory with the record returned by Get")
 	}
 
-	list, _ := s.List(ctx)
+	list, err := s.List(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List = %d items, err %v; want 1 item", len(list), err)
+	}
 	list[0].Policy.AllowedHosts[0] = "evil.example"
-	again, _ = s.Get(ctx, "A")
+	if again, err = s.Get(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
 	if again.Policy.AllowedHosts[0] == "evil.example" {
 		t.Fatal("store shares memory with the metadata returned by List")
 	}

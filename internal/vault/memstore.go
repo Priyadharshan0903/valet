@@ -8,7 +8,8 @@ import (
 )
 
 // MemStore is an in-memory SecretStore. It copies records in and out, so
-// callers can't mutate stored bytes through a slice they hold.
+// callers can't mutate stored bytes through a slice they hold. Its contents
+// are lost when the process exits.
 type MemStore struct {
 	mu   sync.RWMutex
 	recs map[string]SecretRecord

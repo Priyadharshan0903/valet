@@ -2,7 +2,8 @@
 
 The Valet API is one Go binary, `cmd/valet`. It runs as a local HTTP server in
 dev and as a Lambda behind API Gateway in AWS. The same `http.Handler` serves
-both. Design details are in [`PLAN.md`](../../PLAN.md) sections 3 to 8.
+both. Design details are in [`PLAN.md`](../../PLAN.md) sections 3 to 8. The tables are
+described in [`data-model.md`](data-model.md).
 
 Solid boxes exist today (phase 0). Dashed boxes are planned.
 

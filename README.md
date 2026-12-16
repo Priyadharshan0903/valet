@@ -46,6 +46,7 @@ caller's identity and the secret's policy, decrypts the real key with KMS,
 forwards the request and scrubs the response. The real key never leaves AWS.
 
 Inside the Valet service: [`docs/architecture/backend.md`](docs/architecture/backend.md).
+DynamoDB tables: [`docs/architecture/data-model.md`](docs/architecture/data-model.md).
 
 ## Local setup
 
@@ -174,5 +175,5 @@ make help      # list every target
 | `403 Forbidden` pulling `amazon/dynamodb-local` | Docker Hub is blocked. Follow the private registry flow, step 1. |
 | `not found` pulling from your mirror | That mirror does not proxy Docker Hub. Try another of your network's Docker registries. |
 | `403` from `proxy.golang.org` | Set `GOPROXY`, private registry flow step 2. |
-| `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or set `VALET_ADDR` to another loopback port. |
+| `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or pick another loopback port: `make run VALET_ADDR=127.0.0.1:8788`. |
 | `VALET_ENV is required` | You ran the binary directly. Use `make run`, which sets the dev variables. |

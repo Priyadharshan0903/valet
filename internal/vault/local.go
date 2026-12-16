@@ -37,6 +37,8 @@ func NewLocalKeyProvider(master []byte) (*LocalKeyProvider, error) {
 	return &LocalKeyProvider{aead: aead}, nil
 }
 
+// NewEphemeralLocalKeyProvider holds a random master key in memory only, so
+// anything sealed with it is unreadable after a restart.
 func NewEphemeralLocalKeyProvider() (*LocalKeyProvider, error) {
 	master := make([]byte, DataKeySize)
 	defer Zero(master)

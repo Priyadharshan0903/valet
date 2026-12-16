@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 )
 
@@ -30,9 +31,10 @@ type Config struct {
 	Local          bool // plain HTTP server instead of Lambda
 	Addr           string
 	KeyProvider    KeyProviderKind
-	LocalMasterKey []byte // nil means an ephemeral key per process
+	LocalMasterKey []byte // nil: ephemeral key per process; zeroed once the provider is built
 }
 
+// Load reads Config from the environment. VALET_ENV is required.
 func Load() (Config, error) {
 	return FromLookup(os.LookupEnv)
 }
@@ -67,6 +69,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if c.Addr == "" {
 		// Loopback only: a dev server should not be reachable from the network.
 		c.Addr = "127.0.0.1:8787"
+	}
+	if ap, err := netip.ParseAddrPort(c.Addr); err != nil || !ap.Addr().IsLoopback() {
+		return Config{}, fmt.Errorf("VALET_ADDR must be a loopback IP and port, such as 127.0.0.1:8787, got %q", c.Addr)
 	}
 
 	kp := KeyProviderKind(get("VALET_KEY_PROVIDER"))

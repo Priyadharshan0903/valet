@@ -3,7 +3,9 @@
 STATICCHECK_VERSION := 2026.2.2
 GOVULNCHECK_VERSION := v1.11.0
 
-DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local VALET_ADDR=127.0.0.1:8787
+VALET_ADDR ?= 127.0.0.1:8787
+export VALET_ADDR
+DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
 .PHONY: help dev db-up db-down run test cover vet lint vuln build check
 
@@ -31,7 +33,8 @@ cover: ## Run tests and open the coverage report
 vet: ## go vet
 	go vet ./...
 
-lint: vet ## go vet and staticcheck
+lint: vet ## gofmt, go vet and staticcheck
+	@test -z "$$(gofmt -s -l .)" || { echo "needs gofmt -s -w:"; gofmt -s -l .; exit 1; }
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
 vuln: ## Check dependencies and stdlib for known vulnerabilities

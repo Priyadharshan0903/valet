@@ -5,6 +5,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -28,6 +29,7 @@ type SecretStore interface {
 	Delete(ctx context.Context, name string) error
 }
 
+// Sealed is one encrypted version of a value. It never holds plaintext.
 type Sealed struct {
 	Ciphertext       []byte
 	Nonce            []byte
@@ -84,18 +86,18 @@ func Zero(b []byte) {
 
 func (p Policy) clone() Policy {
 	return Policy{
-		AllowedHosts:   cloneStrings(p.AllowedHosts),
-		AllowedRoutes:  cloneStrings(p.AllowedRoutes),
-		AllowedIn:      cloneStrings(p.AllowedIn),
-		ApprovalRoutes: cloneStrings(p.ApprovalRoutes),
+		AllowedHosts:   slices.Clone(p.AllowedHosts),
+		AllowedRoutes:  slices.Clone(p.AllowedRoutes),
+		AllowedIn:      slices.Clone(p.AllowedIn),
+		ApprovalRoutes: slices.Clone(p.ApprovalRoutes),
 	}
 }
 
 func (s Sealed) clone() Sealed {
 	return Sealed{
-		Ciphertext:       cloneBytes(s.Ciphertext),
-		Nonce:            cloneBytes(s.Nonce),
-		EncryptedDataKey: cloneBytes(s.EncryptedDataKey),
+		Ciphertext:       slices.Clone(s.Ciphertext),
+		Nonce:            slices.Clone(s.Nonce),
+		EncryptedDataKey: slices.Clone(s.EncryptedDataKey),
 		Version:          s.Version,
 	}
 }
@@ -109,18 +111,4 @@ func (r SecretRecord) clone() SecretRecord {
 	}
 	out.Policy = r.Policy.clone()
 	return out
-}
-
-func cloneBytes(b []byte) []byte {
-	if b == nil {
-		return nil
-	}
-	return append([]byte(nil), b...)
-}
-
-func cloneStrings(s []string) []string {
-	if s == nil {
-		return nil
-	}
-	return append([]string(nil), s...)
 }

@@ -67,6 +67,40 @@ func TestFromLookup(t *testing.T) {
 			},
 		},
 		{
+			name: "IPv6 loopback address is allowed",
+			env:  map[string]string{"VALET_ENV": "dev", "VALET_ADDR": "[::1]:8787"},
+			check: func(t *testing.T, c Config) {
+				if c.Addr != "[::1]:8787" {
+					t.Errorf("Addr = %q", c.Addr)
+				}
+			},
+		},
+		{
+			name:    "IPv4 wildcard address is refused",
+			env:     map[string]string{"VALET_ENV": "dev", "VALET_ADDR": "0.0.0.0:8787"},
+			wantErr: "VALET_ADDR must be a loopback",
+		},
+		{
+			name:    "IPv6 wildcard address is refused",
+			env:     map[string]string{"VALET_ENV": "dev", "VALET_ADDR": "[::]:8787"},
+			wantErr: "VALET_ADDR must be a loopback",
+		},
+		{
+			name:    "non-loopback address is refused",
+			env:     map[string]string{"VALET_ENV": "dev", "VALET_ADDR": "192.168.1.5:8787"},
+			wantErr: "VALET_ADDR must be a loopback",
+		},
+		{
+			name:    "address without an IP is refused",
+			env:     map[string]string{"VALET_ENV": "dev", "VALET_ADDR": ":8787"},
+			wantErr: "VALET_ADDR must be a loopback",
+		},
+		{
+			name:    "hostname is refused",
+			env:     map[string]string{"VALET_ENV": "dev", "VALET_ADDR": "localhost:8787"},
+			wantErr: "VALET_ADDR must be a loopback",
+		},
+		{
 			name:    "unknown key provider is refused",
 			env:     map[string]string{"VALET_ENV": "dev", "VALET_KEY_PROVIDER": "vault"},
 			wantErr: "VALET_KEY_PROVIDER must be",
