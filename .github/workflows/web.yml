@@ -25,12 +25,20 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # CI can only reach the public npm registry. web/.npmrc keeps registry
+      # URLs out of the lockfile; this catches one that slips back in.
+      - name: Check lockfile has no private registry URLs
+        run: |
+          if grep -E '"resolved": "https?://' package-lock.json | grep -v '"https://registry.npmjs.org/'; then
+            echo "::error file=web/package-lock.json::package-lock.json points at a private registry. Run npm install in web/ to rewrite it."
+            exit 1
+          fi
       - run: npm ci
       - run: npm run build
         env:
@@ -38,7 +46,7 @@ jobs:
           # Nothing secret ever goes in the bundle.
           VITE_USE_MOCK: ${{ vars.VITE_USE_MOCK || 'true' }}
           VITE_API_URL: ${{ vars.VITE_API_URL }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
 
@@ -54,4 +62,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

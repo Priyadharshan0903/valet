@@ -59,13 +59,20 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   );
 }
 
+export function LogoMark({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <rect width="32" height="32" rx="7" fill="var(--brand)" />
+      <path d="M8 9l8 15 8-15" stroke="#fff" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="16" cy="9.5" r="2.4" fill="#fff" />
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <span className={s.logo}>
-      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="2" fill="var(--brand)" />
-        <path d="M8.5 10l7.5 13 7.5-13" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="square" strokeLinejoin="miter" />
-      </svg>
+      <LogoMark />
       Valet
     </span>
   );
