@@ -1,11 +1,11 @@
 name: web
 
 # Builds the dashboard (web/) on every change and deploys it to GitHub Pages
-# from main. Backend (Go) and infra (Terraform) have their own workflows later,
+# from master. Backend (Go) and infra (Terraform) have their own workflows later,
 # so a dashboard-only change never redeploys the Lambda.
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: ["web/**", ".github/workflows/web.yml"]
   pull_request:
     paths: ["web/**", ".github/workflows/web.yml"]
@@ -43,7 +43,7 @@ jobs:
           path: web/dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     permissions:
