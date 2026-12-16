@@ -177,3 +177,7 @@ make help      # list every target
 | `403` from `proxy.golang.org` | Set `GOPROXY`, private registry flow step 2. |
 | `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or pick another loopback port: `make run VALET_ADDR=127.0.0.1:8788`. |
 | `VALET_ENV is required` | You ran the binary directly. Use `make run`, which sets the dev variables. |
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
