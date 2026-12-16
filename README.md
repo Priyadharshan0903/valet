@@ -1,0 +1,178 @@
+# Valet
+
+A self-hosted credential broker. Agents and apps send requests with
+placeholders like `{{secret:GITHUB_TOKEN}}`. Valet checks who is asking and
+what they want to do, swaps in the real key, forwards the request, and scrubs
+the response. The caller never sees the real key.
+
+The design and the build plan live in [`PLAN.md`](PLAN.md). The dashboard has
+its own notes in [`web/README.md`](web/README.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph callers["Callers"]
+    agent["Agents and apps<br/>Go SDK"]
+    cli["Owner<br/>valetctl"]
+    spa["Dashboard<br/>app.domain, GitHub Pages"]
+  end
+
+  github["GitHub OAuth<br/>dashboard login"]
+
+  subgraph aws["AWS ap-south-1"]
+    apigw["API Gateway<br/>api.domain"]
+    lambda["Valet<br/>Go Lambda"]
+    ddb[("DynamoDB<br/>secrets, clients,<br/>approvals, audit")]
+    kms["KMS<br/>envelope key"]
+    logs["CloudWatch<br/>logs, alarms"]
+  end
+
+  dest["Destination APIs<br/>GitHub, Stripe, ..."]
+
+  agent -- "/v1 token and proxy<br/>DPoP-bound JWT" --> apigw
+  cli -- "/admin<br/>IAM SigV4" --> apigw
+  spa -- "/admin<br/>cookie, CSRF, passkey" --> apigw
+  spa -. login .-> github
+  apigw --> lambda
+  lambda --> ddb
+  lambda --> kms
+  lambda --> logs
+  lambda -- "real key injected" --> dest
+```
+
+A caller sends a request with placeholders to `/v1/proxy`. Valet checks the
+caller's identity and the secret's policy, decrypts the real key with KMS,
+forwards the request and scrubs the response. The real key never leaves AWS.
+
+Inside the Valet service: [`docs/architecture/backend.md`](docs/architecture/backend.md).
+
+## Local setup
+
+Valet runs on your machine as a plain Go HTTP server. DynamoDB Local runs in
+Docker next to it. Nothing talks to real AWS.
+
+### Prerequisites
+
+- Go (the version in `go.mod`)
+- Docker with Docker Compose v2 (`docker compose`)
+- Node.js and npm, only for the dashboard in `web/`
+
+### Choose your network flow
+
+Valet needs three things from the internet: a Docker image, Go modules and npm
+packages. Pick the flow that matches your network.
+
+| | Public internet | Private registry (Artifactory or similar) |
+|---|---|---|
+| Docker image | Docker Hub, nothing to set | `DYNAMODB_IMAGE` in `.env` |
+| Go modules | `proxy.golang.org`, nothing to set | `GOPROXY` in your Go env |
+| npm packages | `registry.npmjs.org`, nothing to set | `registry` in your user `~/.npmrc` |
+
+#### Public internet
+
+Nothing to configure. Skip to [Run it](#run-it).
+
+#### Private registry (Artifactory or similar)
+
+Use this when Docker Hub, `proxy.golang.org` or `registry.npmjs.org` are
+blocked (they usually answer `403 Forbidden`) and your network offers a
+mirror instead.
+
+**Keep mirror URLs out of the repo.** Every setting below lives in a
+git-ignored file or in your own user config, so commits stay the same for
+everyone and CI keeps using the public registries.
+
+1. **Docker image.** Log in to your Docker mirror, then point Compose at it:
+
+   ```sh
+   docker login <docker-mirror-host>
+   cp .env.example .env
+   ```
+
+   Edit `.env` and set the image to the mirror's copy:
+
+   ```sh
+   DYNAMODB_IMAGE=<docker-mirror-host>/amazon/dynamodb-local:latest
+   ```
+
+   Compose reads `.env` on its own, so `make dev` and `make db-up` pick it up.
+   Check that the image pulls with `docker compose pull dynamodb`.
+
+2. **Go modules.** Set the proxy in your Go env (stored in your home
+   directory, not the repo):
+
+   ```sh
+   go env -w GOPROXY=https://<go-mirror-url>,direct
+   ```
+
+   This also covers `make lint` and `make vuln`, which download pinned tools.
+   Never add a `GOPROXY` line to files in this repo.
+
+3. **npm packages.** Set the registry in your user `~/.npmrc`, never in
+   `web/.npmrc`:
+
+   ```sh
+   npm config set registry https://<npm-mirror-url>/
+   ```
+
+   `web/.npmrc` already keeps registry URLs out of `package-lock.json`, so a
+   lockfile made against a mirror still works in CI.
+
+### Run it
+
+```sh
+make dev
+```
+
+This starts DynamoDB Local on `127.0.0.1:8000`, then runs Valet on
+`127.0.0.1:8787` with dev settings (`VALET_ENV=dev`, `VALET_LOCAL=1`, and
+the dev-only local key provider). Stop Valet with `Ctrl+C`.
+
+Check that both are up:
+
+```sh
+curl http://127.0.0.1:8787/healthz
+# {"status":"ok"}
+
+AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_REGION=ap-south-1 \
+  aws dynamodb list-tables --endpoint-url http://localhost:8000
+# {"TableNames": []}
+```
+
+Any access key and region work against DynamoDB Local. Its data lives in
+memory, so `make db-down` wipes it.
+
+To run the pieces on their own:
+
+```sh
+make db-up     # DynamoDB Local only
+make run       # Valet only
+make db-down   # stop DynamoDB Local
+```
+
+### Dashboard
+
+```sh
+cd web
+npm install
+npm run dev    # http://localhost:5173, mock API by default
+```
+
+### Tests and checks
+
+```sh
+make test      # all tests with the race detector
+make check     # build, test, lint and vuln: everything CI runs
+make help      # list every target
+```
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `403 Forbidden` pulling `amazon/dynamodb-local` | Docker Hub is blocked. Follow the private registry flow, step 1. |
+| `not found` pulling from your mirror | That mirror does not proxy Docker Hub. Try another of your network's Docker registries. |
+| `403` from `proxy.golang.org` | Set `GOPROXY`, private registry flow step 2. |
+| `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or set `VALET_ADDR` to another loopback port. |
+| `VALET_ENV is required` | You ran the binary directly. Use `make run`, which sets the dev variables. |
