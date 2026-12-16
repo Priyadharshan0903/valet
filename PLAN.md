@@ -315,11 +315,11 @@ Concept: Go project layout and local dev loop.
 
 ### Phase 1: Vault
 Concept: envelope encryption.
-- [ ] `vault.Seal` / `vault.Open` per S2 and S3
+- [x] `vault.Seal` / `vault.Open` per S2 and S3 (`internal/vault/seal.go`; names must match `^[A-Z][A-Z0-9_]{0,63}$`)
 - [ ] DynamoDB `SecretStore`; `KMSKeyProvider`
 - [ ] `valetctl secret set NAME` (S4), `valetctl secret list` (names + fingerprints only)
 - [ ] Rotation keeps `previous_version` for 24 h
-- [ ] Tests: round trip; tampered ciphertext fails; ciphertext moved to another name fails; no path returns the value (S1)
+- [ ] Tests: round trip; tampered ciphertext fails; ciphertext moved to another name fails; no path returns the value (S1) (the first three are done for Seal/Open; S1 waits for valetctl and the store)
 - **Done when:** a secret can be stored and listed, and nothing can read it back.
 
 ### Phase 2: Placeholders, policy, proxy
