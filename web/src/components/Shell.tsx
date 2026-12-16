@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, IS_MOCK, type Session } from "../api";
 import { ROUTES, goBack, navigate, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
@@ -59,12 +59,40 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   );
 }
 
+// The brace key: the key's bow is the placeholder {•}, on a glossy black tile.
+// Same drawing as public/favicon.svg; keep the two in step.
 export function LogoMark({ size = 24 }: { size?: number }) {
+  // Gradient ids must be unique per instance (the logo shows on several screens).
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const bg = `${id}-bg`, gloss = `${id}-gloss`, ink = `${id}-ink`;
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="7" fill="var(--brand)" />
-      <path d="M8 9l8 15 8-15" stroke="#fff" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="9.5" r="2.4" fill="#fff" />
+      <defs>
+        <linearGradient id={bg} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3b3b44" />
+          <stop offset=".55" stopColor="#151519" />
+          <stop offset="1" stopColor="#050506" />
+        </linearGradient>
+        <linearGradient id={gloss} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity=".26" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={ink} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset="1" stopColor="#d4d4dc" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="7.5" fill={`url(#${bg})`} />
+      <path d="M1 8a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v4.6c-7.6 3.6-22.4 3.6-30 0z" fill={`url(#${gloss})`} />
+      <rect x=".5" y=".5" width="31" height="31" rx="7" fill="none" stroke="#fff" strokeOpacity=".16" />
+      <g transform="translate(16 16) scale(.8) translate(-15.9 -16)">
+        <g fill="none" stroke={`url(#${ink})`} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8.6 10c-1.8 0-2.4.9-2.4 2.4v1.8c0 1-.6 1.6-1.6 1.8 1 .2 1.6.8 1.6 1.8v1.8c0 1.5.6 2.4 2.4 2.4" />
+          <path d="M13.4 10c1.8 0 2.4.9 2.4 2.4v1.8c0 1 .6 1.6 1.6 1.8-1 .2-1.6.8-1.6 1.8v1.8c0 1.5-.6 2.4-2.4 2.4" />
+          <path d="M17.4 16H27.2M23.6 16v3.4M26.8 16v2.6" />
+        </g>
+        <circle cx="11" cy="16" r="2.1" fill={`url(#${ink})`} />
+      </g>
     </svg>
   );
 }
