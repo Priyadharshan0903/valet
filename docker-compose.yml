@@ -1,0 +1,7 @@
+# DynamoDB Local on http://localhost:8000. Data is in memory. See README.md.
+services:
+  dynamodb:
+    image: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:latest}
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "127.0.0.1:8000:8000"

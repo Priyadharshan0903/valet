@@ -1,0 +1,123 @@
+# Backend architecture
+
+The Valet API is one Go binary, `cmd/valet`. It runs as a local HTTP server in
+dev and as a Lambda behind API Gateway in AWS. The same `http.Handler` serves
+both. Design details are in [`PLAN.md`](../../PLAN.md) sections 3 to 8. The tables are
+described in [`data-model.md`](data-model.md).
+
+Solid boxes exist today (phase 0). Dashed boxes are planned.
+
+## Components
+
+```mermaid
+flowchart TB
+  classDef planned stroke-dasharray: 5 5,color:#777
+
+  subgraph entry["cmd/valet"]
+    main["main.go<br/>local server or Lambda"]
+    routes["routes.go<br/>GET /healthz"]
+    v1["/v1 client API<br/>token, catalog, proxy"]:::planned
+    adminapi["/admin API<br/>secrets, clients, audit"]:::planned
+  end
+
+  config["internal/config<br/>env vars, deny by default"]
+
+  subgraph vault["internal/vault"]
+    kp["KeyProvider"]
+    ss["SecretStore"]
+  end
+
+  localkp["LocalKeyProvider<br/>dev only"]
+  kmskp["KMS provider"]:::planned
+  mem["MemStore<br/>in memory"]
+  dynstore["DynamoDB store"]:::planned
+
+  kms["AWS KMS"]:::planned
+  ddb[("DynamoDB Local in dev<br/>DynamoDB in AWS")]
+
+  main --> config
+  main --> routes
+  routes --> v1
+  routes --> adminapi
+  v1 --> kp
+  v1 --> ss
+  adminapi --> ss
+  localkp -. implements .-> kp
+  kmskp -. implements .-> kp
+  mem -. implements .-> ss
+  dynstore -. implements .-> ss
+  kmskp --> kms
+  dynstore --> ddb
+```
+
+`KeyProvider` and `SecretStore` are interfaces, so tests and local dev use
+fakes, and AWS uses KMS and DynamoDB, with no other code changing.
+
+## Proxy request pipeline
+
+Every `POST /v1/proxy` runs these steps in a fixed order. A failed step stops
+the request with a `problem+json` error and writes an audit entry.
+
+```mermaid
+flowchart TB
+  classDef planned stroke-dasharray: 5 5,color:#777
+
+  req(["POST /v1/proxy"])
+
+  subgraph who["Who is asking: internal/auth"]
+    jwt["Verify access token"]:::planned
+    dpop["Check DPoP proof"]:::planned
+    revoke["Check revocation"]:::planned
+    rate["Rate limit"]:::planned
+  end
+
+  subgraph what["What do they want"]
+    parse["Parse placeholders<br/>internal/placeholder"]:::planned
+    policy["Check policy<br/>internal/policy"]:::planned
+    approval["Human approval if required<br/>internal/approval"]:::planned
+  end
+
+  subgraph doit["Do it safely"]
+    ssrf["SSRF guard<br/>internal/ssrf"]:::planned
+    decrypt["Decrypt secret<br/>internal/vault"]:::planned
+    forward["Inject, forward, redact<br/>internal/proxy"]:::planned
+  end
+
+  audit["Audit<br/>internal/audit"]:::planned
+  dest(["Destination API"])
+
+  req --> jwt --> dpop --> revoke --> rate
+  rate --> parse --> policy --> approval
+  approval --> ssrf --> decrypt --> forward
+  forward <--> dest
+  forward --> audit
+```
+
+## Secret storage
+
+Secrets use envelope encryption. Each secret gets its own data key from the
+`KeyProvider`. The value is sealed with AES-256-GCM under that key. The store
+keeps only the ciphertext, the nonce and the encrypted data key. The data key
+is bound to the secret's name, so a ciphertext moved to another name fails to
+decrypt.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin API
+  participant K as KeyProvider
+  participant S as SecretStore
+
+  A->>K: GenerateDataKey(name)
+  K-->>A: data key, encrypted data key
+  A->>A: AES-GCM seal value, zero data key
+  A->>S: Put(ciphertext, nonce, encrypted data key)
+```
+
+## Local and AWS
+
+| | Local (`make dev`) | AWS |
+|---|---|---|
+| Runtime | Host process on `127.0.0.1:8787` | Lambda (arm64) behind API Gateway |
+| Keys | `LocalKeyProvider` | KMS |
+| Store | `MemStore`, then DynamoDB Local in phase 1 | DynamoDB |
+| Logs | JSON on stderr | CloudWatch |

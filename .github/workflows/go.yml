@@ -1,0 +1,46 @@
+name: go
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "sdk/**"
+      - "go.mod"
+      - "go.sum"
+      - "Makefile"
+      - ".github/workflows/go.yml"
+  pull_request:
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "sdk/**"
+      - "go.mod"
+      - "go.sum"
+      - "Makefile"
+      - ".github/workflows/go.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # Latest patch, so builds and govulncheck get stdlib security fixes.
+          go-version: "1.27.x"
+          check-latest: true
+          cache: false # no go.sum yet
+      - name: Build
+        run: make build
+      - name: Test
+        run: make test
+      - name: Vet and staticcheck
+        run: make lint
+      - name: govulncheck
+        run: make vuln
