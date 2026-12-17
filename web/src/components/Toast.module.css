@@ -8,16 +8,27 @@
   max-width: min(380px, calc(100vw - 40px));
 }
 .toast {
-  padding: 10px 14px;
-  background: var(--accent);
-  color: var(--accent-text);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow);
-  animation: in 0.15s ease-out;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  animation: in 0.18s var(--ease);
 }
-.bad {
+.toast::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.bad::before {
   background: var(--bad);
-  color: #fff;
 }
 @keyframes in {
   from {

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api, type AuditEntry } from "../api";
-import { BrandIcon, BrandTile } from "../components/BrandIcon";
-import { Badge, Button, CodeBlock, EmptyState, Method, PageHeader, SectionHead, T, Tabs } from "../components/ui";
+import { BrandIcon, BrandTile, toneFor } from "../components/BrandIcon";
+import { KeyCut } from "../components/KeyCut";
+import { Badge, Button, CodeBlock, EmptyState, Method, PageHeader, Panel, SectionHead, T, Tabs } from "../components/ui";
 import { navigate } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { relTime } from "../lib/validate";
@@ -48,7 +49,8 @@ export function OverviewPage({ login }: { login: string }) {
 
       {first && (
         <div className={s.banner} role="status">
-          <BrandTile host={first.host} size={44} />
+          <span className={s.bannerMark} aria-hidden />
+          <BrandTile host={first.host} size={42} />
           <div className={s.bannerText}>
             <div className={s.bannerTitle}>
               {waiting.length === 1 ? "1 request is" : `${waiting.length} requests are`} waiting for your approval
@@ -58,34 +60,43 @@ export function OverviewPage({ login }: { login: string }) {
               <span className="mono">{first.host}{first.path}</span>
             </div>
           </div>
-          <Button variant="primary" onClick={() => navigate("approvals")}>Review</Button>
+          <Button variant="primary" onClick={() => navigate("approvals")}>{waiting.length === 1 ? "Review request" : "Review requests"}</Button>
         </div>
       )}
 
-      <SectionHead title="Your secrets" action={<button className={T.linkBtn} onClick={() => navigate("secrets")}>Manage secrets &rarr;</button>} />
+      <SectionHead title="Your secrets" action={<button className={T.linkBtn} onClick={() => navigate("secrets")}>Manage secrets</button>} />
       {secrets.data && secrets.data.length === 0 ? (
-        <div className={T.wrap}><EmptyState title="No secrets yet" body="Add one from the Secrets page." /></div>
+        <div className={T.wrap}>
+          <EmptyState title="No secrets yet" body="Add an API key, then give an agent a placeholder for it."
+            action={<Button variant="primary" onClick={() => navigate("secrets")}>Add a secret</Button>} />
+        </div>
       ) : (
-        <div className={s.tiles} data-stagger>
+        <div className={s.tiles}>
           {(secrets.data ?? []).map((sec) => {
             const live = active(sec.last_used_at);
             const host = sec.policy.allowed_hosts[0];
+            const routes = sec.policy.allowed_routes.length;
+            const on = picked === sec.name;
             return (
-              <button key={sec.name} className={`${s.tile} ${picked === sec.name ? s.tileOn : ""}`} aria-pressed={picked === sec.name}
-                onClick={() => setPicked(picked === sec.name ? null : sec.name)}>
-                <BrandTile host={host} />
-                <span className={s.tileBody}>
+              <button key={sec.name} className={`${s.tile} ${on ? s.tileOn : ""}`} aria-pressed={on} data-shimmer
+                style={{ ["--tone" as string]: toneFor(host) }}
+                title={on ? "Show activity for all secrets" : `Show only ${sec.name} in recent activity`}
+                onClick={() => setPicked(on ? null : sec.name)}>
+                <span className={s.tileTop}>
+                  <KeyCut seed={sec.name} className={s.tileCut} />
+                  <span className={s.tileIcon}><BrandIcon host={host} size={22} /></span>
                   <span className={`mono ${s.tileName}`}>{sec.name}</span>
-                  <span className={s.tileMeta}>
-                    {host}
-                    {sec.policy.allowed_hosts.length > 1 ? ` +${sec.policy.allowed_hosts.length - 1}` : ""}
-                  </span>
-                  <span className={s.tileMeta}>
-                    {sec.policy.allowed_routes.length === 0 ? "All routes" : `${sec.policy.allowed_routes.length} route${sec.policy.allowed_routes.length === 1 ? "" : "s"}`}
-                    {" · "}used {relTime(sec.last_used_at)}
+                  <span className={s.tileHost}>
+                    {host ?? "No host allowed yet"}
+                    {sec.policy.allowed_hosts.length > 1 ? ` and ${sec.policy.allowed_hosts.length - 1} more` : ""}
                   </span>
                 </span>
-                <Badge tone={live ? "ok" : "neutral"} dot={live}>{live ? "In use" : "Idle"}</Badge>
+                <span className={s.tileFoot}>
+                  <span><strong>{routes === 0 ? "All" : routes}</strong> {routes === 1 ? "route" : "routes"}</span>
+                  <span><strong>v{sec.version}</strong></span>
+                  <span>used <strong>{relTime(sec.last_used_at)}</strong></span>
+                  <span className={s.tileStatus}><Badge tone={live ? "ok" : "neutral"} dot={live}>{live ? "In use" : "Idle"}</Badge></span>
+                </span>
               </button>
             );
           })}
@@ -93,45 +104,43 @@ export function OverviewPage({ login }: { login: string }) {
       )}
 
       <div className={s.split}>
-        <section>
-          <SectionHead title="Quick start" />
-          <div className={s.panel}>
-            <Tabs label="Quick start" value={snippet} onChange={setSnippet}
-              tabs={(Object.keys(SNIPPETS) as SnippetKey[]).map((k) => ({ value: k, label: SNIPPETS[k].label }))} />
-            <div style={{ marginTop: 16 }}>
-              <CodeBlock key={snippet} code={SNIPPETS[snippet].code} />
-            </div>
+        <Panel title="Quick start">
+          <Tabs label="Quick start" value={snippet} onChange={setSnippet}
+            tabs={(Object.keys(SNIPPETS) as SnippetKey[]).map((k) => ({ value: k, label: SNIPPETS[k].label }))} />
+          <div style={{ marginTop: 16 }}>
+            <CodeBlock key={snippet} code={SNIPPETS[snippet].code} />
           </div>
-        </section>
-        <section>
-          <SectionHead title="Recent activity" action={<button className={T.linkBtn} onClick={() => navigate("audit", picked ? { secret: picked } : {})}>{picked ? "Open in audit log" : "Audit log"} &rarr;</button>} />
-          {picked && (
-            <div className={s.filterRow}>
-              <span className={T.eyebrow}>Showing only</span>
-              <button className={s.filterChip} onClick={() => setPicked(null)} aria-label={`Clear filter ${picked}`}>{picked} &times;</button>
-            </div>
+        </Panel>
+        <Panel
+          title={picked ? `Activity for ${picked}` : "Recent activity"}
+          action={
+            <span className={s.panelActions}>
+              {picked && <button className={s.filterChip} onClick={() => setPicked(null)}>Show all</button>}
+              <button className={T.linkBtn} onClick={() => navigate("audit", picked ? { secret: picked } : {})}>Open audit log</button>
+            </span>
+          }
+          flush
+        >
+          {recent.length === 0 ? (
+            <EmptyState title={picked ? `No activity for ${picked}` : "No activity yet"}
+              body={picked ? undefined : "Requests your agents send through Valet show up here."} />
+          ) : (
+            <ul className={s.feed} key={picked ?? "all"}>
+              {recent.map((r) => (
+                <li key={r.id}>
+                  <BrandIcon host={r.host} size={18} />
+                  <span className={s.feedMain}>
+                    <Method>{r.method}</Method> <span className={`mono ${s.feedPath}`}>{r.host}{r.path}</span>
+                  </span>
+                  <span className={s.feedMeta}>
+                    <Badge tone={tone(r.decision)} dot>{r.decision.replace(/^denied:/, "").replace(/_/g, " ")}</Badge>
+                    <span className={s.feedTime}>{relTime(r.ts)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
-          <div className={s.panel}>
-            {recent.length === 0 ? (
-              <EmptyState title={picked ? `No activity for ${picked}` : "No activity yet"} />
-            ) : (
-              <ul className={s.feed} data-stagger key={picked ?? "all"}>
-                {recent.map((r) => (
-                  <li key={r.id}>
-                    <BrandIcon host={r.host} size={18} />
-                    <span className={s.feedMain}>
-                      <Method>{r.method}</Method> <span className={`mono ${s.feedPath}`}>{r.host}{r.path}</span>
-                    </span>
-                    <span className={s.feedMeta}>
-                      <Badge tone={tone(r.decision)} dot>{r.decision.replace(/^denied:/, "").replace(/_/g, " ")}</Badge>
-                      <span className={s.feedTime}>{relTime(r.ts)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
+        </Panel>
       </div>
     </>
   );

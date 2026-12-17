@@ -44,6 +44,16 @@ export function brandFor(host: string | undefined): Brand | null {
 // Near-black marks vanish on a dark theme, so they follow the text colour.
 const isInk = (hex: string) => /^(0|1|2)[0-9a-f]{5}$/i.test(hex) && parseInt(hex.slice(0, 2), 16) < 0x30;
 
+/**
+ * Accent colour for a service: its brand colour, or the theme's text colour for
+ * near-black marks, or the Valet accent when the host has no known brand.
+ */
+export function toneFor(host: string | undefined): string {
+  const brand = brandFor(host);
+  if (!brand) return "var(--brand)";
+  return isInk(brand.hex) ? "var(--text)" : `#${brand.hex}`;
+}
+
 export function BrandIcon({ host, size = 20 }: { host: string | undefined; size?: number }) {
   const brand = brandFor(host);
   if (!brand) {
