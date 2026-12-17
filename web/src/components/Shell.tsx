@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, IS_MOCK, type Session } from "../api";
-import { ROUTES, goBack, navigate, type RouteId } from "../lib/router";
+import { goBack, navigate, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { Button } from "./ui";
 import s from "./Shell.module.css";
@@ -27,6 +27,12 @@ function useTheme(): [Theme, () => void] {
   }, [theme]);
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
 }
+
+const SECTIONS: Array<{ label?: string; routes: RouteId[] }> = [
+  { routes: ["overview"] },
+  { label: "Access", routes: ["secrets", "clients", "approvals"] },
+  { label: "Monitoring", routes: ["audit"] },
+];
 
 function Icon({ d, size = 18 }: { d: string; size?: number }) {
   return (
@@ -116,6 +122,106 @@ export function ThemeToggle() {
   );
 }
 
+/* ---------- Get started: three real steps, checked against live data ---------- */
+
+function GetStarted({ route }: { route: RouteId }) {
+  const data = useAsync(
+    () => Promise.all([api.listSecrets(), api.listClients(), api.listAudit({ limit: 1 })]),
+    [route],
+  );
+  const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState(() => localStorage.getItem("valet.getStarted") === "hidden");
+  if (!data.data || hidden) return null;
+  const [secrets, clients, audit] = data.data;
+  const steps: Array<{ label: string; done: boolean; go: RouteId }> = [
+    { label: "Add a secret", done: secrets.length > 0, go: "secrets" },
+    { label: "Create a client for your agent", done: clients.length > 0, go: "clients" },
+    { label: "Send a first proxied request", done: audit.items.length > 0, go: "audit" },
+  ];
+  const done = steps.filter((x) => x.done).length;
+  if (done === steps.length) return null;
+  const next = steps.find((x) => !x.done)!;
+  return (
+    <div className={s.start}>
+      <button type="button" className={s.startHead} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>Get started</span>
+        <span className={s.startCount}>{done} of {steps.length}</span>
+        <Icon size={14} d={open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
+      </button>
+      <div className={s.startBar} aria-hidden>
+        {steps.map((x) => <i key={x.label} data-done={x.done || undefined} />)}
+      </div>
+      {open ? (
+        <ul className={s.startList}>
+          {steps.map((x) => (
+            <li key={x.label} data-done={x.done || undefined}>
+              <span className={s.startCheck} aria-hidden>{x.done && <Icon size={11} d="M5 12.5l4.5 4.5L19 7.5" />}</span>
+              {x.done ? <span>{x.label}</span> : <a href={`#/${x.go}`} onClick={(e) => (e.preventDefault(), navigate(x.go))}>{x.label}</a>}
+            </li>
+          ))}
+          <li>
+            <button type="button" className={s.startHide} onClick={() => (localStorage.setItem("valet.getStarted", "hidden"), setHidden(true))}>
+              Hide this checklist
+            </button>
+          </li>
+        </ul>
+      ) : (
+        <a className={s.startNext} href={`#/${next.go}`} onClick={(e) => (e.preventDefault(), navigate(next.go))}>
+          Next: {next.label}
+          <Icon size={14} d="M9 6l6 6-6 6" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+/* ---------- User menu ---------- */
+
+function UserMenu({ login, onLogout }: { login: string; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [theme, toggleTheme] = useTheme();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div className={s.menuWrap} ref={ref}>
+      <button type="button" className={s.userBtn} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Avatar name={login} size={24} />
+        <span className={s.login}>{login}</span>
+        <Icon size={14} d="M6 9l6 6 6-6" />
+      </button>
+      {open && (
+        <div className={s.menu} role="menu">
+          <div className={s.menuHead}>
+            <Avatar name={login} size={32} />
+            <span>
+              <span className={s.login}>{login}</span>
+              <span className={s.role}>Owner</span>
+            </span>
+          </div>
+          <button type="button" role="menuitem" onClick={toggleTheme}>
+            <Icon size={16} d={theme === "dark" ? "M12 4V2m0 20v-2M4 12H2m20 0h-2M5.6 5.6 4.2 4.2m15.6 15.6-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z" : "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"} />
+            {theme === "dark" ? "Light theme" : "Dark theme"}
+          </button>
+          <button type="button" role="menuitem" onClick={onLogout}>
+            <Icon size={16} d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9" />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Shell({
   route,
   canGoBack,
@@ -131,51 +237,73 @@ export function Shell({
 }) {
   const pending = useAsync(() => api.listApprovals(), [route]);
   const pendingCount = pending.data?.filter((a) => a.status === "pending").length ?? 0;
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    main.current?.scrollTo({ top: 0 });
+  }, [route]);
 
   return (
     <div className={s.app}>
       <a className={s.skip} href="#main">Skip to content</a>
-      <aside className={s.side}>
-        <div className={s.brand}>
-          <Logo />
-          <span className={s.env}>{IS_MOCK ? "MOCK" : "LIVE"}</span>
-        </div>
-        <nav aria-label="Main">
-          {ROUTES.map((id) => (
-            <a
-              key={id}
-              href={`#/${id}`}
-              className={`${s.link} ${route === id ? s.active : ""}`}
-              aria-current={route === id ? "page" : undefined}
-              onClick={(e) => (e.preventDefault(), navigate(id))}
-            >
-              <Icon d={NAV[id].icon} />
-              {NAV[id].label}
-              {id === "approvals" && pendingCount > 0 && <span className={s.count}>{pendingCount}</span>}
-            </a>
-          ))}
-        </nav>
-        <div className={s.sideFoot}>
-          <Avatar name={session.github_login} />
-          <span className={s.who}>
-            <span className={s.login}>{session.github_login}</span>
-            <span className={s.role}>owner</span>
-          </span>
-          <ThemeToggle />
-          <Button variant="ghost" size="sm" className={s.iconOnly} onClick={onLogout} aria-label="Sign out" title="Sign out">
-            <Icon size={16} d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9" />
-          </Button>
-        </div>
-      </aside>
-      <main id="main" className={s.main}>
-        <div key={route} className={s.content}>
+      <div className={s.brand}>
+        <Logo />
+        <span className={s.env} title={IS_MOCK ? "Fake data, no network calls" : "Connected to the Valet API"}>
+          {IS_MOCK ? "Mock" : "Live"}
+        </span>
+      </div>
+      <header className={s.top}>
+        <nav className={s.crumbs} aria-label="Breadcrumb">
           {route !== "overview" && (
             <button type="button" className={s.back} onClick={() => goBack(canGoBack)}
-              title={canGoBack ? "Back (Alt + Left)" : "Back to Home"}>
-              <Icon size={16} d="M19 12H5M11 18l-6-6 6-6" />
-              {canGoBack ? "Back" : "Home"}
+              aria-label={canGoBack ? "Back" : "Back to Home"} title={canGoBack ? "Back (Alt + Left)" : "Back to Home"}>
+              <Icon size={16} d="M15 18l-6-6 6-6" />
             </button>
           )}
+          {route === "overview" ? (
+            <span aria-current="page">Home</span>
+          ) : (
+            <>
+              <a href="#/overview" onClick={(e) => (e.preventDefault(), navigate("overview"))}>Home</a>
+              <span className={s.sep} aria-hidden>/</span>
+              <span aria-current="page">{NAV[route].label}</span>
+            </>
+          )}
+        </nav>
+        <div className={s.topEnd}>
+          {pendingCount > 0 && route !== "approvals" && (
+            <button type="button" className={s.pendingPill} onClick={() => navigate("approvals")}>
+              <span className={s.pulse} aria-hidden />
+              {pendingCount} waiting for approval
+            </button>
+          )}
+          <UserMenu login={session.github_login} onLogout={onLogout} />
+        </div>
+      </header>
+      <aside className={s.side}>
+        <nav aria-label="Main" className={s.nav}>
+          {SECTIONS.map((sec, i) => (
+            <div key={i} className={s.section}>
+              {sec.label && <span className={s.sectionLabel}>{sec.label}</span>}
+              {sec.routes.map((id) => (
+                <a
+                  key={id}
+                  href={`#/${id}`}
+                  className={`${s.link} ${route === id ? s.active : ""}`}
+                  aria-current={route === id ? "page" : undefined}
+                  onClick={(e) => (e.preventDefault(), navigate(id))}
+                >
+                  <Icon d={NAV[id].icon} />
+                  {NAV[id].label}
+                  {id === "approvals" && pendingCount > 0 && <span className={s.count}>{pendingCount}</span>}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <GetStarted route={route} />
+      </aside>
+      <main id="main" ref={main} className={s.main}>
+        <div key={route} className={s.content}>
           {children}
         </div>
       </main>

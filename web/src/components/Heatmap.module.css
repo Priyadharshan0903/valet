@@ -6,7 +6,7 @@
   margin-bottom: 28px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r);
+  border-radius: var(--r-lg);
 }
 .wrap[data-metric="denied"] {
   --hue: var(--bad);

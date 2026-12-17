@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { IS_MOCK } from "../api";
 import { Logo, ThemeToggle } from "../components/Shell";
+import { KeyCut } from "../components/KeyCut";
 import { Button } from "../components/ui";
 import s from "./Login.module.css";
 
@@ -9,7 +10,8 @@ export function Login({ onLogin, error }: { onLogin: () => Promise<void>; error?
   return (
     <div className={s.page}>
       <div className={s.theme}><ThemeToggle /></div>
-      <div className={s.card}>
+      <div className={s.card} data-shimmer>
+        <KeyCut seed="valet" className={s.cut} />
         <Logo />
         <h1>Sign in to Valet</h1>
         <p>Agents use your keys without ever seeing them. Only the owner can manage access.</p>
