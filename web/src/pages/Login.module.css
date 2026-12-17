@@ -4,9 +4,9 @@
   place-items: center;
   padding: 24px;
   background:
-    linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 48px,
-    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 48px 100%,
-    var(--bg);
+    radial-gradient(ellipse 60% 50% at 50% 45%, var(--page) 30%, transparent),
+    var(--plus) 0 0 / 56px 56px repeat,
+    var(--page);
 }
 .theme {
   position: fixed;
@@ -14,34 +14,43 @@
   right: 16px;
 }
 .card {
-  width: min(400px, 100%);
+  position: relative;
+  width: min(420px, 100%);
   display: grid;
   gap: 14px;
   justify-items: start;
-  padding: 28px;
+  padding: 32px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
   animation: rise 0.35s var(--ease) both;
 }
+.cut {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--brand);
+}
 .card h1 {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  margin-top: 14px;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  margin-top: 22px;
 }
 .card p {
   color: var(--text-2);
 }
 .card button {
   width: 100%;
-  height: 38px;
-  margin-top: 6px;
+  height: 40px;
+  margin-top: 8px;
 }
 .err {
   color: var(--bad) !important;
 }
 .note {
-  font: 12px var(--mono);
+  font-size: 12.5px;
   color: var(--text-3) !important;
 }

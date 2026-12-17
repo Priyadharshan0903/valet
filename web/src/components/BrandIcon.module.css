@@ -2,7 +2,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: var(--surface);
+  background: var(--raised);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   color: var(--text);

@@ -87,6 +87,18 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
+export function Panel({ title, action, children, flush }: { title: string; action?: ReactNode; children: ReactNode; flush?: boolean }) {
+  return (
+    <section className={s.panel}>
+      <div className={s.panelHead}>
+        <h2>{title}</h2>
+        {action}
+      </div>
+      <div className={flush ? undefined : s.panelBody}>{children}</div>
+    </section>
+  );
+}
+
 export function Card({ children }: { children: ReactNode }) {
   return <div className={s.card}>{children}</div>;
 }

@@ -1,35 +1,47 @@
 /*
-  Design language: flat, square, dense. Hairline borders do the structure,
-  type does the hierarchy. Mono is for labels, ids and code. Colour is
-  reserved for one blue (actions) and status text. No shadows on content,
-  no tinted pills, no rounded cards.
+  Design language: a framed workspace. Chrome (top bar, sidebar) sits on the
+  page colour; content lives in an inset panel with a faint plus-grid. Type
+  carries hierarchy: large tight page titles, quiet small labels. Mono is for
+  ids, hosts and code. One periwinkle accent for actions and focus; status
+  colours for status; brand colours only where a service is named. Each secret
+  gets a "key-cut" pixel texture seeded by its name (components/KeyCut.tsx).
 */
 :root {
-  --bg: #ffffff;
+  --page: #f3f3f5;
+  --bg: #fbfbfc;
   --surface: #ffffff;
-  --sunken: #f7f7f8;
-  --border: #e7e7ea;
-  --border-strong: #cfcfd5;
-  --text: #0d0d10;
-  --text-2: #55555e;
-  --text-3: #8a8a94;
+  --raised: #ffffff;
+  --sunken: #f1f1f4;
+  --border: #e4e4e9;
+  --border-strong: #cdcdd5;
+  --text: #0e0e12;
+  --text-2: #55555f;
+  --text-3: #8a8a95;
+  --grid-mark: #d9d9e0;
+  --plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cpath d='M28 23v10M23 28h10' stroke='%23d6d6de' stroke-width='1'/%3E%3C/svg%3E");
 
-  --brand: #0a0ad4;
-  --brand-hover: #0808ab;
+  --brand: #3b3ae0;
+  --brand-hover: #2c2bc4;
   --brand-text: #ffffff;
-  --brand-tint: #eff0fb;
-  --brand-line: #d6d8f3;
-  --focus: #0a0ad4;
+  --brand-tint: #efeffd;
+  --brand-line: #d4d4f6;
+  --brand-ink: #3b3ae0;
+  --focus: #3b3ae0;
 
-  --ok: #087a38;
+  --ok: #0a7a3b;
   --warn: #9a5a00;
   --bad: #c0262d;
+  --ok-tint: #e8f6ee;
+  --warn-tint: #fbf1e1;
+  --bad-tint: #fbeaea;
 
   --overlay: rgb(10 10 14 / 0.42);
-  --shadow-pop: 0 8px 28px rgb(10 10 14 / 0.14), 0 1px 0 rgb(10 10 14 / 0.04);
+  --shadow-card: 0 1px 2px rgb(10 10 14 / 0.04);
+  --shadow-pop: 0 12px 32px rgb(10 10 14 / 0.14), 0 1px 0 rgb(10 10 14 / 0.04);
 
-  --r: 2px;
-  --r-lg: 4px;
+  --r: 5px;
+  --r-lg: 8px;
+  --r-xl: 12px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --font: "Geist Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -37,28 +49,37 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #09090b;
-  --surface: #0e0e11;
-  --sunken: #141417;
-  --border: #222227;
-  --border-strong: #34343b;
-  --text: #ededf0;
-  --text-2: #a0a0aa;
-  --text-3: #6f6f79;
+  --page: #0b0c0e;
+  --bg: #101114;
+  --surface: #15161a;
+  --raised: #1a1b20;
+  --sunken: #1c1d22;
+  --border: #24252b;
+  --border-strong: #33343c;
+  --text: #ececf1;
+  --text-2: #a3a3ae;
+  --text-3: #6d6d79;
+  --grid-mark: #25262d;
+  --plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cpath d='M28 23v10M23 28h10' stroke='%232a2b33' stroke-width='1'/%3E%3C/svg%3E");
 
-  --brand: #5a5af5;
-  --brand-hover: #7070ff;
-  --brand-text: #ffffff;
-  --brand-tint: #14142d;
-  --brand-line: #2a2a62;
-  --focus: #8a8aff;
+  --brand: #a5a4ff;
+  --brand-hover: #bbbaff;
+  --brand-text: #0e0e1a;
+  --brand-tint: #1b1b2e;
+  --brand-line: #34345e;
+  --brand-ink: #b9b8ff;
+  --focus: #a5a4ff;
 
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
+  --ok: #5fd08f;
+  --warn: #f0b54a;
+  --bad: #f2777a;
+  --ok-tint: #13241a;
+  --warn-tint: #2a2112;
+  --bad-tint: #2c1617;
 
   --overlay: rgb(0 0 0 / 0.62);
-  --shadow-pop: 0 8px 28px rgb(0 0 0 / 0.55);
+  --shadow-card: none;
+  --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.55);
   color-scheme: dark;
 }
 
@@ -74,7 +95,7 @@ body,
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--text);
   font: 14px/1.5 var(--font);
   font-feature-settings: "ss01", "cv11";

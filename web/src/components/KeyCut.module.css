@@ -1,0 +1,38 @@
+.cut {
+  display: block;
+  pointer-events: none;
+  /* Load moment: the blade is "cut" from right to left. */
+  animation: cut 0.7s var(--ease) both;
+}
+@keyframes cut {
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.cut rect {
+  fill-opacity: var(--o);
+}
+
+/* Hovering (or focusing) the element marked data-shimmer starts the shimmer;
+   without the marker, the texture's direct parent is the trigger. */
+[data-shimmer]:hover .cut rect,
+[data-shimmer]:focus-visible .cut rect,
+:hover > .cut rect {
+  animation: shimmer var(--t) ease-in-out var(--d) infinite;
+}
+@keyframes shimmer {
+  0%,
+  100% {
+    fill-opacity: var(--o);
+  }
+  35% {
+    fill-opacity: min(0.95, calc(var(--o) * 2.2 + 0.14));
+  }
+  70% {
+    fill-opacity: calc(var(--o) * 0.25);
+  }
+}
