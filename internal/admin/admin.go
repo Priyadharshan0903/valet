@@ -34,11 +34,6 @@ type StepUp func(*http.Request) error
 // an AWS identity, or by being on the same machine.
 func NoStepUp(*http.Request) error { return nil }
 
-// NoPasskeyYet refuses every such change. Phase 8b adds passkeys.
-func NoPasskeyYet(*http.Request) error {
-	return problem.New(http.StatusForbidden, "passkey_required", "This change needs a passkey, which the dashboard cannot ask for yet. Use valetctl.")
-}
-
 // Handler serves paths such as /secrets. Mount it with http.StripPrefix. stepUp
 // runs before the routes marked [passkey] in PLAN.md section 6.2 do anything.
 func (a *API) Handler(stepUp StepUp) http.Handler {
@@ -57,7 +52,9 @@ func (a *API) Handler(stepUp StepUp) http.Handler {
 	mux.Handle("DELETE /secrets/{name}", passkey(a.deleteSecret))
 	mux.Handle("GET /clients", a.handle(a.listClients))
 	mux.Handle("POST /clients", passkey(a.createClient))
-	mux.Handle("PATCH /clients/{id}/scope", passkey(a.setClientScope))
+	mux.Handle("PATCH /clients/{id}/scope", a.handle(func(w http.ResponseWriter, r *http.Request) error {
+		return a.setClientScope(w, r, stepUp)
+	}))
 	// No passkey on purpose: cutting a client off must be one click.
 	mux.Handle("POST /clients/{id}/revoke", a.handle(a.revokeClient))
 	mux.Handle("GET /audit", a.handle(a.listAudit))

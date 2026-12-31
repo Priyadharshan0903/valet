@@ -91,7 +91,9 @@ func (a *API) createClient(w http.ResponseWriter, r *http.Request) error {
 	return httpjson.Write(w, http.StatusCreated, toClientJSON(c))
 }
 
-func (a *API) setClientScope(w http.ResponseWriter, r *http.Request) error {
+// setClientScope needs a passkey only to widen the scope. The registry decides,
+// with the scope that is stored at that moment.
+func (a *API) setClientScope(w http.ResponseWriter, r *http.Request, stepUp StepUp) error {
 	var in clientScope
 	if err := httpjson.Decode(w, r, maxClientBody, &in); err != nil {
 		return err
@@ -100,7 +102,7 @@ func (a *API) setClientScope(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.clients.SetScope(r.Context(), r.PathValue("id"), scope)
+	c, err := a.clients.SetScope(r.Context(), r.PathValue("id"), scope, func() error { return stepUp(r) })
 	if err != nil {
 		return clientError(err)
 	}
