@@ -14,6 +14,36 @@ The production build injects a strict CSP `<meta>`; the dev server does not,
 because hot reload needs inline scripts. Check CSP-sensitive changes with
 `npm run preview`, not `npm run dev`.
 
+## Use a real Valet locally
+
+1. On GitHub, open Settings, Developer settings, OAuth Apps, New OAuth App:
+   - Homepage URL: `http://localhost:5173`
+   - Authorization callback URL: `http://localhost:8787/auth/github/callback`
+
+   Then generate a client secret.
+2. Find your numeric user ID. A name would not do, because names can change hands:
+
+   ```sh
+   curl -s https://api.github.com/users/<your name> | grep '"id"'
+   ```
+3. Start Valet with the login switched on:
+
+   ```sh
+   export VALET_DASHBOARD_URL=http://localhost:5173
+   export VALET_GITHUB_CLIENT_ID=<client id>
+   export VALET_GITHUB_OWNER_ID=<your numeric id>
+   read -rs VALET_GITHUB_CLIENT_SECRET && export VALET_GITHUB_CLIENT_SECRET   # paste it, nothing is shown
+   make run
+   ```
+4. In `web/`, start the dashboard against it:
+
+   ```sh
+   VITE_USE_MOCK=false VITE_API_URL=http://localhost:8787 npm run dev
+   ```
+
+Open `http://localhost:5173`. Both addresses must say `localhost`, because the
+browser does not send the session cookie from `localhost` to `127.0.0.1`.
+
 Layout: `src/api` (types, mock adapter, HTTP adapter), `src/pages` (one per
 screen), `src/components` (kit, shell, toast, passkey step-up), `src/lib`.
 Deployment is described in section 12 of `../PLAN.md`.
