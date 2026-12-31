@@ -27,15 +27,15 @@ type JTI struct {
 	ExpiresAt int64  `dynamodbav:"expires_at"`
 }
 
-// errReplay means that a single-use ID was used before.
-var errReplay = errors.New("auth: this ID was used before")
+// ErrReplay means that a single-use ID was used before.
+var ErrReplay = errors.New("auth: this ID was used before")
 
-// useOnce marks id as used. Of two callers at the same moment, exactly one
+// UseOnce marks id as used. Of two callers at the same moment, exactly one
 // succeeds. If the table fails, the caller must refuse the request.
-func useOnce(ctx context.Context, t *table.Table[JTI], id string, now time.Time) error {
+func UseOnce(ctx context.Context, t *table.Table[JTI], id string, now time.Time) error {
 	err := t.Put(ctx, JTI{ID: id, ExpiresAt: now.Add(replayTTL).Unix()})
 	if errors.Is(err, table.ErrConflict) {
-		return errReplay
+		return ErrReplay
 	}
 	return err
 }

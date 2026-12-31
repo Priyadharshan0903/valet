@@ -180,8 +180,8 @@ func (t *Tokens) verifyAssertion(ctx context.Context, raw string) (clients.Clien
 	}
 	// A6. The client ID is part of the key, so one client cannot use up the IDs
 	// of another.
-	err = useOnce(ctx, t.replays, "assertion|"+c.ID+"|"+claims.ID, now)
-	if errors.Is(err, errReplay) {
+	err = UseOnce(ctx, t.replays, "assertion|"+c.ID+"|"+claims.ID, now)
+	if errors.Is(err, ErrReplay) {
 		return refuse("replayed")
 	}
 	return c, err
