@@ -162,6 +162,19 @@ func testConflicts(t *testing.T, s SecretStore) {
 	if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
 		t.Errorf("saving a deleted secret: err = %v, want ErrConflict", err)
 	}
+
+	// And it must not replace a new secret that got the same name and revision.
+	again := sampleRecord("A")
+	again.CreatedAt = again.CreatedAt.Add(time.Nanosecond)
+	for range second.Revision {
+		if err := s.Put(ctx, again); err != nil {
+			t.Fatal(err)
+		}
+		again.Revision++
+	}
+	if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
+		t.Errorf("saving over a secret that was created again: err = %v, want ErrConflict", err)
+	}
 }
 
 func TestStoreTouch(t *testing.T) { testStores(t, testTouch) }

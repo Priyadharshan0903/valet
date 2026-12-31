@@ -63,7 +63,7 @@ type secretItem struct {
 
 // listProjection leaves out every sealed attribute, so List cannot fetch
 // ciphertext. Most of these names are DynamoDB reserved words, hence the "#".
-const listProjection = "#name, #version, #fingerprint, #policy, #created_at, #rotated_at, #last_used_at"
+const listProjection = "#name, #revision, #version, #fingerprint, #policy, #created_at, #rotated_at, #last_used_at"
 
 func (s *DynamoStore) Put(ctx context.Context, rec SecretRecord) error {
 	if rec.Name == "" {
@@ -82,10 +82,11 @@ func (s *DynamoStore) Put(ctx context.Context, rec SecretRecord) error {
 		ExpressionAttributeNames: map[string]string{"#name": "name"},
 	}
 	if rec.Revision > 0 {
-		put.ConditionExpression = aws.String("#revision = :revision")
-		put.ExpressionAttributeNames = map[string]string{"#revision": "revision"}
+		put.ConditionExpression = aws.String("#revision = :revision AND #created_at = :created_at")
+		put.ExpressionAttributeNames = map[string]string{"#revision": "revision", "#created_at": "created_at"}
 		put.ExpressionAttributeValues = map[string]types.AttributeValue{
-			":revision": &types.AttributeValueMemberN{Value: strconv.Itoa(rec.Revision)},
+			":revision":   &types.AttributeValueMemberN{Value: strconv.Itoa(rec.Revision)},
+			":created_at": item["created_at"],
 		}
 	}
 	_, err = s.db.PutItem(ctx, put)
@@ -127,7 +128,7 @@ func (s *DynamoStore) List(ctx context.Context) ([]SecretMeta, error) {
 		ConsistentRead:       aws.Bool(true),
 		ProjectionExpression: aws.String(listProjection),
 		ExpressionAttributeNames: map[string]string{
-			"#name": "name", "#version": "version", "#fingerprint": "fingerprint", "#policy": "policy",
+			"#name": "name", "#revision": "revision", "#version": "version", "#fingerprint": "fingerprint", "#policy": "policy",
 			"#created_at": "created_at", "#rotated_at": "rotated_at", "#last_used_at": "last_used_at",
 		},
 	})

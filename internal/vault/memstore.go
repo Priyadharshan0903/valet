@@ -31,7 +31,8 @@ func (s *MemStore) Put(ctx context.Context, rec SecretRecord) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.recs[rec.Name].Revision != rec.Revision {
+	old := s.recs[rec.Name]
+	if old.Revision != rec.Revision || rec.Revision > 0 && !old.CreatedAt.Equal(rec.CreatedAt) {
 		return ErrConflict
 	}
 	rec = rec.clone()

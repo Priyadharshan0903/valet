@@ -26,9 +26,10 @@ type KeyProvider interface {
 
 // SecretStore persists sealed secrets. Get, Delete and Touch return ErrNotFound.
 //
-// Put saves rec only if the stored record still has rec.Revision, and returns
-// ErrConflict otherwise. Revision 0 means the secret must not exist yet. So two
-// changes at the same moment cannot silently undo each other.
+// Put saves rec only if the stored record still has rec.Revision and
+// rec.CreatedAt, and returns ErrConflict otherwise. Revision 0 means the secret
+// must not exist yet. So two changes at the same moment cannot silently undo each
+// other, not even if one deletes the secret and creates it again.
 type SecretStore interface {
 	Put(ctx context.Context, rec SecretRecord) error
 	Get(ctx context.Context, name string) (SecretRecord, error)
@@ -71,6 +72,7 @@ type SecretRecord struct {
 // SecretMeta is the public view of a secret: no value fields.
 type SecretMeta struct {
 	Name        string
+	Revision    int
 	Version     int
 	Fingerprint string
 	Policy      Policy
@@ -82,6 +84,7 @@ type SecretMeta struct {
 func (r SecretRecord) Meta() SecretMeta {
 	return SecretMeta{
 		Name:        r.Name,
+		Revision:    r.Revision,
 		Version:     r.Current.Version,
 		Fingerprint: r.Fingerprint,
 		Policy:      r.Policy.clone(),
