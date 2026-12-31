@@ -121,7 +121,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 - `previous_version` (kept 24h after rotation for rollback, then deleted)
 - `created_at`, `rotated_at`, `last_used_at`
 
-**`valet_clients`** (PK `client_id`)
+**`valet_clients`** (PK `client_id`, `cli_` plus the start of `jkt`, so a key can be registered only once)
 - `name`, `public_jwk` (Ed25519), `jkt` (JWK thumbprint, RFC 7638)
 - `scope`: `secrets` (list of names), `routes` (optional further restriction), `rate_limit_per_min`
 - `status` (`active` | `disabled`), `token_version` (int, bump to kill all live tokens)
@@ -170,6 +170,7 @@ Errors use `application/problem+json` (RFC 9457) with a stable `code` field. Unk
 - Header: `DPoP: <proof>` signed with the **same** key
 - Response: `{ "access_token": "...", "token_type": "DPoP", "expires_in": 600 }`
 - Token claims: `sub` (client_id), `cnf.jkt`, `tv` (token_version), `jti`, `iat`, `exp`, `aud` = `api.<domain>`
+- The public URL behind both `aud` values comes from `VALET_PUBLIC_URL`, never from the `Host` header
 
 **`GET /v1/catalog`**: what this client may use.
 ```json
@@ -330,6 +331,10 @@ valet/
     auth/           # token issue/verify, DPoP, revocation, rate limit
     approval/       # approval lifecycle
     audit/          # audit writer
+    clients/        # registered clients: key, scope, revocation
+    table/          # small records in DynamoDB or in memory, one set of rules
+    dynamo/         # DynamoDB client, table creation in dev
+    api/            # JSON types of /v1, shared by server and clients
     admin/          # admin handlers, session, CSRF, WebAuthn
     runner/         # local helper: proxy, per-run CA, child process
     problem/        # RFC 9457 errors
@@ -422,11 +427,11 @@ Concept: TLS interception done safely, on the caller's own machine.
 Concept: scoped, short-lived, revocable tokens with proof of possession.
 
 Issue 5a, identity and tokens:
-- [ ] `valetctl client create NAME --secrets A,B [--routes ...]`: generates an Ed25519 key pair **locally**, saves the private key to `~/.config/valet/<name>.key` (0600), registers only the public JWK
-- [ ] `POST /v1/token` with private_key_jwt assertion (A6) and the sealed signing key
-- [ ] Access token verification A1, A2, A3
-- [ ] `GET /v1/catalog` filtered to the client's scope
-- [ ] `valetctl client revoke NAME` (status + token_version bump)
+- [x] `valetctl client create NAME --secrets A,B [--routes ...]`: generates an Ed25519 key pair **locally**, saves the private key to `~/.config/valet/<name>.key` (0600), registers only the public JWK
+- [x] `POST /v1/token` with private_key_jwt assertion (A6) and the sealed signing key
+- [x] Access token verification A1, A2, A3
+- [x] `GET /v1/catalog` filtered to the client's scope
+- [x] `valetctl client revoke NAME` (status + token_version bump)
 
 Issue 5b, DPoP:
 - [ ] DPoP proof creation in `sdk/go`; verification A4 in Valet (including `ath`)

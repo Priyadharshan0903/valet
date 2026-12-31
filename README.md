@@ -149,9 +149,9 @@ AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_REGION=ap-south-1 \
 Any access key and region work against DynamoDB Local. Its data lives in
 memory, so `make db-down` wipes it.
 
-By default each run of Valet makes a new local master key, so secrets stored
-by an earlier run can no longer be decrypted. To keep them readable across
-restarts, set your own key first:
+By default each run of Valet makes a new local master key, so nothing stored by
+an earlier run could be decrypted. That is why `make dev` starts with an empty
+database. To keep your data across restarts, set your own key first:
 
 ```sh
 export VALET_LOCAL_MASTER_KEY=$(openssl rand -base64 32)
@@ -182,6 +182,23 @@ valetctl secret delete GITHUB_TOKEN
 A script can pipe the value in instead. The value is never accepted as an
 argument, because it would stay in your shell history. `VALET_URL` points
 `valetctl` at another address, which must be `https` unless it is loopback.
+
+### Register a client
+
+A client is one caller, such as Claude Code on your laptop. It has its own key
+and may use only the secrets you name:
+
+```sh
+valetctl client create laptop --secrets GITHUB_TOKEN --routes "GET /user"
+valetctl client list
+valetctl client revoke laptop     # cuts it off at once
+```
+
+The key pair is made on your machine. The private key stays in
+`~/.config/valet/laptop.key`, and only the public key is sent to Valet.
+
+> Clients cannot be used with `valetctl run` yet. That comes with DPoP, in the
+> next step of the plan.
 
 ### Run a command through Valet
 
@@ -274,6 +291,7 @@ one is missing or unsafe.
 | `VALET_ENV` | `dev`, `prod` | Required |
 | `VALET_LOCAL` | `1`, `0` | `1` runs a plain HTTP server |
 | `VALET_ADDR` | `127.0.0.1:8787` | Loopback only |
+| `VALET_PUBLIC_URL` | `https://api.example.com` | The address clients use. Tokens are bound to it. Required in prod |
 | `VALET_STORE` | `memory`, `dynamodb` | Defaults to `memory` in dev and `dynamodb` in prod. `memory` is refused in prod |
 | `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
 | `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
