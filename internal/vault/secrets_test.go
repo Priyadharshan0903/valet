@@ -35,7 +35,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	s, clock := newSecrets(t, store)
 	v1, v2 := []byte("ghp_TESTONLY1111"), []byte("ghp_TESTONLY2222")
 
-	meta, created, err := s.Set(ctx, "GITHUB_TOKEN", v1, githubPolicy(t))
+	meta, created, err := s.Set(ctx, "GITHUB_TOKEN", v1, githubPolicy(t), AnyRevision)
 	if err != nil || !created {
 		t.Fatalf("Set: created = %v, err = %v", created, err)
 	}
@@ -44,7 +44,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	}
 
 	clock.t = clock.t.Add(time.Hour)
-	meta, created, err = s.Set(ctx, "GITHUB_TOKEN", v2, nil)
+	meta, created, err = s.Set(ctx, "GITHUB_TOKEN", v2, nil, AnyRevision)
 	if err != nil || created {
 		t.Fatalf("rotate: created = %v, err = %v", created, err)
 	}
@@ -86,7 +86,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	}
 
 	// The record load returned can still be changed and saved.
-	if _, err := s.SetPolicy(ctx, "GITHUB_TOKEN", *githubPolicy(t)); err != nil {
+	if _, err := s.SetPolicy(ctx, "GITHUB_TOKEN", *githubPolicy(t), AnyRevision); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -94,16 +94,16 @@ func testRotation(t *testing.T, store SecretStore) {
 func TestSecretsSetRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newSecrets(t, NewMemStore())
-	if _, _, err := s.Set(ctx, "A", []byte("value"), nil); !errors.Is(err, ErrPolicyRequired) {
+	if _, _, err := s.Set(ctx, "A", []byte("value"), nil, AnyRevision); !errors.Is(err, ErrPolicyRequired) {
 		t.Errorf("new secret without a policy: err = %v", err)
 	}
-	if _, _, err := s.Set(ctx, "A", make([]byte, MaxValueSize+1), githubPolicy(t)); !errors.Is(err, ErrValueTooLarge) {
+	if _, _, err := s.Set(ctx, "A", make([]byte, MaxValueSize+1), githubPolicy(t), AnyRevision); !errors.Is(err, ErrValueTooLarge) {
 		t.Errorf("large value: err = %v", err)
 	}
-	if _, _, err := s.Set(ctx, "A", nil, githubPolicy(t)); err == nil {
+	if _, _, err := s.Set(ctx, "A", nil, githubPolicy(t), AnyRevision); err == nil {
 		t.Error("an empty value was accepted")
 	}
-	if _, err := s.SetPolicy(ctx, "MISSING", *githubPolicy(t)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetPolicy(ctx, "MISSING", *githubPolicy(t), AnyRevision); !errors.Is(err, ErrNotFound) {
 		t.Errorf("policy of a missing secret: err = %v", err)
 	}
 }
@@ -172,5 +172,40 @@ func TestPolicyChecked(t *testing.T) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// A change that is based on an older look at the secret must not undo what
+// happened since.
+func TestSecretsRevision(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newSecrets(t, NewMemStore())
+	value := []byte("ghp_TESTONLY0001")
+	seen, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0); !errors.Is(err, ErrExists) {
+		t.Errorf("creating a secret that exists: err = %v, want ErrExists", err)
+	}
+
+	now, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("rotating with an old revision: err = %v, want ErrConflict", err)
+	}
+	if _, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("changing the policy with an old revision: err = %v, want ErrConflict", err)
+	}
+	if list, err := s.List(ctx); err != nil || list[0].Revision != now.Revision {
+		t.Errorf("List says %+v, want revision %d (err %v)", list, now.Revision, err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, nil, now.Revision); err != nil {
+		t.Errorf("rotating with the current revision: %v", err)
+	}
+	if _, _, err := s.Set(ctx, "B", value, githubPolicy(t), 1); !errors.Is(err, ErrConflict) {
+		t.Errorf("rotating a secret that is gone: err = %v, want ErrConflict", err)
 	}
 }

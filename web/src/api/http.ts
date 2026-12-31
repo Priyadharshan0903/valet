@@ -84,9 +84,9 @@ export function createHttpApi(base: string): AdminApi {
     },
 
     listSecrets: () => call("GET", "/admin/secrets"),
-    putSecret: (i) => call("PUT", `/admin/secrets/${enc(i.name)}`, { value: i.value, policy: i.policy }),
+    putSecret: (i) => call("PUT", `/admin/secrets/${enc(i.name)}`, { value: i.value, policy: i.policy, revision: 0 }),
     rotateSecret: (n, value) => call("PUT", `/admin/secrets/${enc(n)}`, { value }),
-    updatePolicy: (n, policy) => call("PATCH", `/admin/secrets/${enc(n)}/policy`, policy),
+    updatePolicy: (n, policy, revision) => call("PATCH", `/admin/secrets/${enc(n)}/policy`, { ...policy, revision }),
     deleteSecret: (n) => call("DELETE", `/admin/secrets/${enc(n)}`),
 
     listClients: () => call("GET", "/admin/clients"),

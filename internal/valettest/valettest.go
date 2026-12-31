@@ -120,7 +120,7 @@ func (s *Server) SetSecret(t *testing.T, name, value string, p vault.Policy) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Secrets.Set(context.Background(), name, []byte(value), &p); err != nil {
+	if _, _, err := s.Secrets.Set(context.Background(), name, []byte(value), &p, vault.AnyRevision); err != nil {
 		t.Fatal(err)
 	}
 }

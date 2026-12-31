@@ -363,7 +363,7 @@ func (l *Login) finishCheck(w http.ResponseWriter, r *http.Request) error {
 	if err := l.Sessions.Set(ctx, s.Key, "passkey_at", l.Now()); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 	return nil
 }
 
@@ -454,6 +454,6 @@ func (l *Login) reset(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l.Log.Warn("all passkeys were removed")
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 	return nil
 }

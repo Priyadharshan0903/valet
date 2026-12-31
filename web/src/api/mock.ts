@@ -35,6 +35,7 @@ let secrets: SecretMeta[] = [
   {
     name: "GITHUB_TOKEN",
     fingerprint: "TEST",
+    revision: 3,
     version: 3,
     policy: {
       allowed_hosts: ["api.github.com"],
@@ -49,6 +50,7 @@ let secrets: SecretMeta[] = [
   {
     name: "STRIPE_KEY",
     fingerprint: "FAKE",
+    revision: 1,
     version: 1,
     policy: {
       allowed_hosts: ["api.stripe.com"],
@@ -63,6 +65,7 @@ let secrets: SecretMeta[] = [
   {
     name: "SLACK_BOT_TOKEN",
     fingerprint: "0000",
+    revision: 2,
     version: 2,
     policy: {
       allowed_hosts: ["slack.com"],
@@ -295,6 +298,7 @@ export function createMockApi(): AdminApi {
       const rec: SecretMeta = {
         name: input.name,
         fingerprint: "TEST", // never derived from the real value in the mock
+        revision: 1,
         version: 1,
         policy: input.policy,
         created_at: new Date().toISOString(),
@@ -306,13 +310,14 @@ export function createMockApi(): AdminApi {
     },
     async rotateSecret(name: string, _value: string) {
       const s = must(secrets.find((x) => x.name === name), name);
-      const next = { ...s, version: s.version + 1, rotated_at: new Date().toISOString(), fingerprint: "ROTD" };
+      const next = { ...s, revision: s.revision + 1, version: s.version + 1, rotated_at: new Date().toISOString(), fingerprint: "ROTD" };
       secrets = secrets.map((x) => (x.name === name ? next : x));
       return delay(next);
     },
-    async updatePolicy(name: string, policy: SecretPolicy) {
+    async updatePolicy(name: string, policy: SecretPolicy, revision: number) {
       const s = must(secrets.find((x) => x.name === name), name);
-      const next = { ...s, policy };
+      if (s.revision !== revision) throw new Error("The secret has changed since you loaded it. Load it again and repeat your change.");
+      const next = { ...s, policy, revision: s.revision + 1 };
       secrets = secrets.map((x) => (x.name === name ? next : x));
       return delay(next);
     },

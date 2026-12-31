@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -24,6 +25,7 @@ type secretPolicy struct {
 type secretMeta struct {
 	Name        string       `json:"name"`
 	Fingerprint string       `json:"fingerprint"`
+	Revision    int          `json:"revision"`
 	Version     int          `json:"version"`
 	Policy      secretPolicy `json:"policy"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -120,6 +122,7 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 	// Rotating with flags changes only the parts that were named, like
 	// "secret policy". Otherwise "--host" alone would drop the route rules.
 	var policy *secretPolicy
+	var revision *int
 	if pf.given() {
 		old, _, err := c.findSecret(ctx, name)
 		if err != nil {
@@ -127,6 +130,9 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 		}
 		p := pf.apply(old.Policy)
 		policy = &p
+		// The prompt can wait for minutes. If the policy changes meanwhile, storing
+		// the one from before would undo that.
+		revision = &old.Revision
 	}
 	value, err := c.readValue(ctx, name)
 	defer func() { vault.Zero(value) }()
@@ -134,7 +140,7 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 		return err
 	}
 
-	body, err := setBody(value, policy)
+	body, err := setBody(value, policy, revision)
 	defer func() { vault.Zero(body) }()
 	if err != nil {
 		return err
@@ -153,7 +159,7 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 
 // setBody builds the JSON by hand, so the value never becomes a Go string,
 // which could not be zeroed (S5).
-func setBody(value []byte, policy *secretPolicy) ([]byte, error) {
+func setBody(value []byte, policy *secretPolicy, revision *int) ([]byte, error) {
 	body, err := jsontext.AppendQuote(append(make([]byte, 0, 6*len(value)+1024), `{"value":`...), value)
 	if err != nil {
 		return body, errors.New("the value is not valid UTF-8 text")
@@ -164,6 +170,9 @@ func setBody(value []byte, policy *secretPolicy) ([]byte, error) {
 			return body, err
 		}
 		body = append(append(body, `,"policy":`...), p...)
+	}
+	if revision != nil {
+		body = strconv.AppendInt(append(body, `,"revision":`...), int64(*revision), 10)
 	}
 	return append(body, '}'), nil
 }
@@ -215,7 +224,10 @@ func (c *cli) secretPolicy(ctx context.Context, args []string) error {
 		return fmt.Errorf("there is no secret named %s", name)
 	}
 	if pf.given() {
-		body, err := json.Marshal(pf.apply(m.Policy))
+		body, err := json.Marshal(struct {
+			secretPolicy
+			Revision int `json:"revision"`
+		}{pf.apply(m.Policy), m.Revision})
 		if err != nil {
 			return err
 		}

@@ -93,11 +93,13 @@
               "headers"
             ],
             "approval_routes": []
-          }
+          },
+          "revision": 0
         },
         "answer": {
           "name": "GITHUB_TOKEN",
           "fingerprint": "TEST",
+          "revision": 1,
           "version": 1,
           "policy": {
             "allowed_hosts": [
@@ -130,6 +132,7 @@
         "answer": {
           "name": "GITHUB_TOKEN",
           "fingerprint": "TEST",
+          "revision": 1,
           "version": 1,
           "policy": {
             "allowed_hosts": [
@@ -166,11 +169,13 @@
           "allowed_in": [
             "headers"
           ],
-          "approval_routes": []
+          "approval_routes": [],
+          "revision": 2
         },
         "answer": {
           "name": "GITHUB_TOKEN",
           "fingerprint": "TEST",
+          "revision": 1,
           "version": 1,
           "policy": {
             "allowed_hosts": [
@@ -201,6 +206,7 @@
           {
             "name": "GITHUB_TOKEN",
             "fingerprint": "TEST",
+            "revision": 1,
             "version": 1,
             "policy": {
               "allowed_hosts": [

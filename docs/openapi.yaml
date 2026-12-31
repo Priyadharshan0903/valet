@@ -335,6 +335,7 @@ paths:
               properties:
                 value: {type: string, writeOnly: true, description: At most 64 KB. It never comes back.}
                 policy: {$ref: "#/components/schemas/Policy", description: Required for a new secret. Without it, a rotation keeps the old policy.}
+                revision: {$ref: "#/components/schemas/Revision"}
       responses:
         "200":
           description: Rotated.
@@ -373,7 +374,12 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/Policy"}
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/Policy"}
+                - type: object
+                  properties:
+                    revision: {$ref: "#/components/schemas/Revision"}
       responses:
         "200":
           description: Replaced.
@@ -770,10 +776,16 @@ components:
         allowed_in: {type: array, items: {enum: [headers, query, body]}, default: [headers]}
         approval_routes: {type: array, items: {type: string}, description: Routes that wait for the owner}
 
+    Revision:
+      type: integer
+      minimum: 0
+      description: "What your change is based on, or 0 for a new secret. If the secret has changed since, the answer is 409. Without it there is no check."
+
     Secret:
       type: object
       properties:
         name: {type: string}
+        revision: {type: integer, description: Goes up with every change.}
         fingerprint: {type: string, description: "The last 4 characters, or nothing for a value under 12 characters"}
         version: {type: integer}
         policy: {$ref: "#/components/schemas/Policy"}

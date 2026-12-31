@@ -86,11 +86,35 @@ func TestSecretLifecycle(t *testing.T) {
 		t.Fatalf("list: %d %s (err %v)", rec.Code, rec.Body, err)
 	}
 
-	if rec = x.do("DELETE", "/secrets/GITHUB_TOKEN", ""); rec.Code != http.StatusNoContent {
+	if rec = x.do("DELETE", "/secrets/GITHUB_TOKEN", ""); rec.Code != http.StatusNoContent || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
 	}
 	if rec = x.do("GET", "/secrets", ""); strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("list after delete: %s", rec.Body)
+	}
+}
+
+func TestChangesNameTheRevision(t *testing.T) {
+	x := newHarness(t)
+	const policy = `"allowed_hosts":["api.github.com"]`
+	create := `{"value":"` + fakeValue + `","policy":{` + policy + `},"revision":0}`
+	for _, tt := range []struct {
+		name, method, path, body string
+		status                   int
+		code                     string
+	}{
+		{"new", "PUT", "/secrets/A", create, 201, ""},
+		{"new, but it exists", "PUT", "/secrets/A", create, 409, "secret_exists"},
+		{"policy", "PATCH", "/secrets/A/policy", `{` + policy + `,"revision":1}`, 200, ""},
+		{"policy, from an old page", "PATCH", "/secrets/A/policy", `{` + policy + `,"revision":1}`, 409, "conflict"},
+		{"rotate, from an old page", "PUT", "/secrets/A", `{"value":"` + fakeValue + `","revision":1}`, 409, "conflict"},
+		{"rotate", "PUT", "/secrets/A", `{"value":"` + fakeValue + `","revision":2}`, 200, ""},
+		{"without a revision", "PATCH", "/secrets/A/policy", `{` + policy + `}`, 200, ""},
+	} {
+		rec := x.do(tt.method, tt.path, tt.body)
+		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.code) {
+			t.Errorf("%s: %d %s, want %d %s", tt.name, rec.Code, rec.Body, tt.status, tt.code)
+		}
 	}
 }
 

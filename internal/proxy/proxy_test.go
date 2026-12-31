@@ -93,7 +93,7 @@ func (f *fixture) set(name, value string, p vault.Policy) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if _, _, err := f.secrets.Set(context.Background(), name, []byte(value), &p); err != nil {
+	if _, _, err := f.secrets.Set(context.Background(), name, []byte(value), &p, vault.AnyRevision); err != nil {
 		f.t.Fatal(err)
 	}
 }

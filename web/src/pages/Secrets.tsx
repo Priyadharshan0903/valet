@@ -304,7 +304,7 @@ function PolicyModal({ secret, onClose, onSaved }: { secret: SecretMeta; onClose
     const err = validatePolicy(policy);
     if (err) return f.setError(err);
     if (!(await stepUp(`Change policy for ${secret.name}`))) return;
-    await api.updatePolicy(secret.name, policy);
+    await api.updatePolicy(secret.name, policy, secret.revision);
     onSaved();
   });
   return (

@@ -56,7 +56,7 @@ func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := secrets.Set(context.Background(), name, []byte("TESTONLY-value-0000"), &p); err != nil {
+		if _, _, err := secrets.Set(context.Background(), name, []byte("TESTONLY-value-0000"), &p, vault.AnyRevision); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -15,6 +15,8 @@ export interface SecretMeta {
   name: string;
   /** last 4 chars only, for display */
   fingerprint: string;
+  /** goes up with every change; a change names the one it is based on */
+  revision: number;
   version: number;
   policy: SecretPolicy;
   created_at: string;
@@ -160,10 +162,11 @@ export interface AdminApi {
   addPasskey(name: string, code?: string): Promise<Passkey>;
 
   listSecrets(): Promise<SecretMeta[]>;
-  /** create or rotate [passkey] */
+  /** a new secret; fails if the name is taken [passkey] */
   putSecret(input: CreateSecretInput): Promise<SecretMeta>;
   rotateSecret(name: string, value: string): Promise<SecretMeta>;
-  updatePolicy(name: string, policy: SecretPolicy): Promise<SecretMeta>;
+  /** fails if the secret has changed since `revision` */
+  updatePolicy(name: string, policy: SecretPolicy, revision: number): Promise<SecretMeta>;
   deleteSecret(name: string): Promise<void>;
 
   listClients(): Promise<Client[]>;
