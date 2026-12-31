@@ -50,5 +50,5 @@ type DenyAll struct{}
 func (DenyAll) Authenticate(*http.Request) (Client, error) { return Client{}, unauthorized() }
 
 func unauthorized() error {
-	return problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required.")
+	return withChallenge(problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required."))
 }

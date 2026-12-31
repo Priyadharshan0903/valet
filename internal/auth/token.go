@@ -17,6 +17,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/dpop"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
@@ -103,11 +104,14 @@ func (t *Tokens) issue(w http.ResponseWriter, r *http.Request) (*api.TokenRespon
 	if err != nil {
 		return nil, err
 	}
+	if err := t.verifyProof(r.Context(), r, c.JKT, ""); err != nil {
+		return nil, err
+	}
 	token, err := t.sign(r.Context(), c)
 	if err != nil {
 		return nil, err
 	}
-	return &api.TokenResponse{AccessToken: token, TokenType: "DPoP", ExpiresIn: int(tokenLifetime.Seconds())}, nil
+	return &api.TokenResponse{AccessToken: token, TokenType: dpop.Scheme, ExpiresIn: int(tokenLifetime.Seconds())}, nil
 }
 
 func (t *Tokens) sign(ctx context.Context, c clients.Client) (string, error) {
@@ -246,34 +250,26 @@ func (t *Tokens) verify(ctx context.Context, raw string) (clients.Client, error)
 	return c, nil
 }
 
-// Authenticate accepts an access token as a bearer token. That is not safe
-// enough for real use, because nothing checks yet that the caller holds the
-// client's key. Phase 5b adds that check. Until then, use it in dev only.
+// Authenticate accepts "Authorization: DPoP <token>" with a matching proof. A
+// token alone is useless, so "Bearer" is refused.
 func (t *Tokens) Authenticate(r *http.Request) (Client, error) {
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
+	headers := r.Header.Values("Authorization")
+	if len(headers) != 1 {
+		return Client{}, unauthorized()
+	}
+	scheme, raw, _ := strings.Cut(headers[0], " ")
+	if !strings.EqualFold(scheme, dpop.Scheme) {
 		return Client{}, unauthorized()
 	}
 	c, err := t.verify(r.Context(), raw)
 	if err != nil {
 		return Client{}, err
 	}
+	if err := t.verifyProof(r.Context(), r, c.JKT, raw); err != nil {
+		return Client{}, err
+	}
 	if err := t.clients.Seen(r.Context(), c); err != nil {
 		t.log.Warn("could not update last_seen_at", "client_id", c.ID, "error", err)
 	}
 	return Client{ID: c.ID, Name: c.Name, Scope: policy.Scope{Secrets: c.Scope.Secrets, Routes: c.Scope.Routes}}, nil
-}
-
-// Any accepts a caller that one of its members accepts.
-type Any []Authenticator
-
-func (a Any) Authenticate(r *http.Request) (Client, error) {
-	err := unauthorized()
-	for _, one := range a {
-		var c Client
-		if c, err = one.Authenticate(r); err == nil {
-			return c, nil
-		}
-	}
-	return Client{}, err
 }
