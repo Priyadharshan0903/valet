@@ -19,7 +19,11 @@ func testServer(t *testing.T, cfg config.Config) http.Handler {
 		t.Fatal(err)
 	}
 	cfg.PublicURL = &url.URL{Scheme: "http", Host: "127.0.0.1:8787"}
-	return New(Options{Config: cfg, Log: slog.New(slog.DiscardHandler), Keys: keys}).Handler()
+	s, err := New(Options{Config: cfg, Log: slog.New(slog.DiscardHandler), Keys: keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Handler()
 }
 
 var localDev = config.Config{Env: config.EnvDev, Local: true}
@@ -88,6 +92,7 @@ func TestDashboardRoutes(t *testing.T) {
 		t.Errorf("without a dashboard, /admin answers %d", rec.Code)
 	}
 	cfg.Login = &config.Login{
+		Domain:    "localhost",
 		Dashboard: &url.URL{Scheme: "http", Host: "localhost:5173"}, Callback: &url.URL{Scheme: "http", Host: "localhost:8787", Path: "/auth/github/callback"},
 		GitHubClientID: "client-1", GitHubOwnerID: 1,
 	}

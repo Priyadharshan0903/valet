@@ -75,7 +75,7 @@ func (l *Login) verify(r *http.Request) (githubUser, string) {
 	if q.Get("error") != "" {
 		return githubUser{}, loginCancelled
 	}
-	switch err := auth.UseOnce(r.Context(), l.UsedState, "oauth|"+state, l.Now()); {
+	switch err := auth.UseOnce(r.Context(), l.UsedIDs, "oauth|"+state, l.Now()); {
 	case errors.Is(err, auth.ErrReplay):
 		l.Log.Warn("a login came back twice")
 		return githubUser{}, loginExpired
