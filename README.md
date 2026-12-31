@@ -147,6 +147,7 @@ valetctl secret set GITHUB_TOKEN --host api.github.com   # asks for the value, h
 valetctl secret list                                     # never shows a value
 valetctl secret policy GITHUB_TOKEN --route "GET /user"  # limit it to one route
 valetctl secret set GITHUB_TOKEN                         # rotate it, same policy
+valetctl secret set DEPLOY_KEY --host api.example.com < key.pem   # a value with several lines
 valetctl secret delete GITHUB_TOKEN
 ```
 
