@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -31,6 +32,9 @@ Clients:
   client list                           list clients and what they may use
   client revoke NAME                    cut a client off at once
 
+Audit log:
+  audit tail [--client NAME] [--follow] show the latest requests, and new ones as they come
+
 VALET_URL is the address of Valet (default http://127.0.0.1:8787).
 Run "valetctl secret set -h" to see the flags of a command.
 `
@@ -46,6 +50,8 @@ type cli struct {
 	// readHidden reads a line without showing it. It is nil when stdin is not a
 	// terminal.
 	readHidden func() ([]byte, error)
+
+	poll time.Duration // how often "audit tail --follow" looks, 0 for the default
 }
 
 // errUsage means the command line was wrong and the reason is already printed.
@@ -94,6 +100,8 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "run":
 		return c.runCommand(ctx, args[1:])
+	case "audit":
+		return c.audit(ctx, args[1:])
 	case "client":
 		return c.client(ctx, args[1:])
 	case "secret":
