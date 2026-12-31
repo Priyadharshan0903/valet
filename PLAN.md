@@ -411,10 +411,10 @@ Concept: safe outbound requests.
 
 ### Phase 4: Local helper
 Concept: TLS interception done safely, on the caller's own machine.
-- [ ] `GET /v1/catalog` (using the dev client until phase 5)
-- [ ] `internal/runner` and `valetctl run` per section 6.3
-- [ ] Tests for E1 to E6, and an end-to-end test that runs real `curl` through the helper to a fake upstream
-- [ ] README: how to use it and the known limits; `docs/architecture/backend.md` shows the helper
+- [x] `GET /v1/catalog` (using the dev client until phase 5)
+- [x] `internal/runner` and `valetctl run` per section 6.3
+- [x] Tests for E1 to E6, and an end-to-end test that runs real `curl` through the helper to a fake upstream
+- [x] README: how to use it and the known limits; `docs/architecture/backend.md` shows the helper
 - [ ] Owner check on macOS: `curl`, `gh` and Claude Code each make one real call
 - **Done when:** `valetctl run -- curl` with `Authorization: Bearer $GITHUB_TOKEN` gets a real answer, and `valetctl run -- env` shows only placeholders.
 

@@ -17,10 +17,12 @@ flowchart TB
     main["main.go<br/>local server or Lambda"]
     routes["routes.go<br/>GET /healthz"]
     v1["internal/proxy<br/>POST /v1/proxy"]
+    cat["internal/catalog<br/>GET /v1/catalog"]
     adminapi["internal/admin<br/>/cli/admin/secrets"]
   end
 
-  ctl["valetctl"]
+  ctl["valetctl secret"]
+  run["valetctl run<br/>internal/runner"]
 
   config["internal/config<br/>env vars, deny by default"]
 
@@ -42,11 +44,15 @@ flowchart TB
   main --> config
   main --> routes
   routes --> v1
+  routes --> cat
+  cat --> secrets
   routes --> adminapi
   v1 --> opener
   opener --> kp
   opener --> ss
   ctl --> adminapi
+  run --> v1
+  run --> cat
   adminapi --> secrets
   secrets --> kp
   secrets --> ss
@@ -65,6 +71,38 @@ fakes, and AWS uses KMS and DynamoDB, with no other code changing.
 of it. On a dev machine it is mounted only when `VALET_ENV=dev` and
 `VALET_LOCAL=1`, and it refuses any request that has an `Origin` header or a
 `Host` that is not loopback, so a web page cannot reach it.
+
+## Local helper
+
+`valetctl run` is a second program on the caller's machine. It never holds a
+real key. The full design is in [`PLAN.md`](../../PLAN.md) section 6.3.
+
+```mermaid
+flowchart LR
+  cmd["Command<br/>GITHUB_TOKEN={{secret:...}}"]
+
+  subgraph helper["internal/runner, on 127.0.0.1"]
+    connect["CONNECT proxy<br/>password for this run"]
+    tls["End TLS with this run's CA<br/>catalog hosts only"]
+  end
+
+  valet["Valet<br/>/v1/proxy"]
+  dest["Catalog host"]
+  other["Any other host"]
+
+  cmd -- HTTPS_PROXY --> connect
+  connect -- "plain tunnel, never read" --> other
+  connect --> tls
+  tls -- "has a placeholder" --> valet
+  tls -- "no placeholder" --> dest
+  valet -- "real key" --> dest
+```
+
+- **The CA lives for one run.** Its key stays in memory, it is limited to the
+  catalog hosts, and it lasts 24 h. A temp directory holds only its public
+  certificate, next to the normal roots.
+- **No fallback.** If Valet refuses or is down, the command gets an error. The
+  helper never sends that request to the destination itself.
 
 ## Proxy request pipeline
 
