@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, IS_MOCK, type Session } from "../api";
-import { goBack, navigate, type RouteId } from "../lib/router";
+import { goBack, navigate, ROUTES, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
+import { PasskeysModal } from "./Passkeys";
 import { Button } from "./ui";
 import s from "./Shell.module.css";
 
@@ -179,6 +180,7 @@ function GetStarted({ route }: { route: RouteId }) {
 
 function UserMenu({ login, onLogout }: { login: string; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
+  const [passkeys, setPasskeys] = useState(false);
   const [theme, toggleTheme] = useTheme();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -212,12 +214,17 @@ function UserMenu({ login, onLogout }: { login: string; onLogout: () => void }) 
             <Icon size={16} d={theme === "dark" ? "M12 4V2m0 20v-2M4 12H2m20 0h-2M5.6 5.6 4.2 4.2m15.6 15.6-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z" : "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"} />
             {theme === "dark" ? "Light theme" : "Dark theme"}
           </button>
+          <button type="button" role="menuitem" onClick={() => (setOpen(false), setPasskeys(true))}>
+            <Icon size={16} d={NAV.secrets.icon} />
+            Passkeys
+          </button>
           <button type="button" role="menuitem" onClick={onLogout}>
             <Icon size={16} d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9" />
             Sign out
           </button>
         </div>
       )}
+      {passkeys && <PasskeysModal onClose={() => setPasskeys(false)} />}
     </div>
   );
 }
@@ -284,7 +291,7 @@ export function Shell({
           {SECTIONS.map((sec, i) => (
             <div key={i} className={s.section}>
               {sec.label && <span className={s.sectionLabel}>{sec.label}</span>}
-              {sec.routes.map((id) => (
+              {sec.routes.filter((id) => ROUTES.includes(id)).map((id) => (
                 <a
                   key={id}
                   href={`#/${id}`}
