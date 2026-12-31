@@ -17,7 +17,8 @@ import (
 const usage = `Usage: valetctl <command>
 
 Use secrets:
-  run -- COMMAND [ARGS]                 run a command whose API calls go through Valet
+  run [--client NAME] -- COMMAND [ARGS]
+                                        run a command whose API calls go through Valet
 
 Secrets:
   secret set NAME --host HOST [flags]   store a new secret, or rotate it
