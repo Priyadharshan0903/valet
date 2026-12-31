@@ -53,7 +53,7 @@ func TestRegistry(t *testing.T) {
 		if err := r.Seen(ctx, c); err != nil {
 			t.Fatal(err)
 		}
-		if c, err = r.SetScope(ctx, c.ID, Scope{Secrets: []string{"B"}, RateLimitPerMin: 5}); err != nil {
+		if c, err = r.SetScope(ctx, c.ID, Scope{Secrets: []string{"B"}, RateLimitPerMin: 5}, allow); err != nil {
 			t.Fatal(err)
 		}
 		if c, err = r.Get(ctx, c.ID); err != nil || c.Scope.Secrets[0] != "B" || !c.LastSeenAt.Equal(now) || !ed25519.PublicKey(c.PublicKey).Equal(key) {
@@ -105,6 +105,42 @@ func TestValidName(t *testing.T) {
 	} {
 		if ValidName(name) != ok {
 			t.Errorf("ValidName(%q) = %v", name, !ok)
+		}
+	}
+}
+
+func allow() error { return nil }
+
+func TestWideningIsAskedFor(t *testing.T) {
+	old := Scope{Secrets: []string{"A", "B"}, Routes: []string{"GET /user", "GET /repos/*"}, RateLimitPerMin: 60}
+	open := Scope{Secrets: []string{"A"}, RateLimitPerMin: 60}
+	for name, tt := range map[string]struct {
+		from, to Scope
+		want     bool
+	}{
+		"the same":                     {old, old, false},
+		"fewer secrets":                {old, Scope{Secrets: []string{"A"}, Routes: old.Routes, RateLimitPerMin: 60}, false},
+		"fewer routes":                 {old, Scope{Secrets: old.Secrets, Routes: old.Routes[:1], RateLimitPerMin: 60}, false},
+		"a lower limit":                {old, Scope{Secrets: old.Secrets, Routes: old.Routes, RateLimitPerMin: 5}, false},
+		"routes where there were none": {open, Scope{Secrets: []string{"A"}, Routes: []string{"GET /user"}, RateLimitPerMin: 60}, false},
+		"another secret":               {old, Scope{Secrets: []string{"A", "C"}, Routes: old.Routes, RateLimitPerMin: 60}, true},
+		"another route":                {old, Scope{Secrets: old.Secrets, Routes: []string{"DELETE /user"}, RateLimitPerMin: 60}, true},
+		"no routes means every route":  {old, Scope{Secrets: old.Secrets, RateLimitPerMin: 60}, true},
+		"a higher limit":               {old, Scope{Secrets: old.Secrets, Routes: old.Routes, RateLimitPerMin: 61}, true},
+	} {
+		r := NewRegistry(table.New[Client](nil, Table), time.Now)
+		pub, _, _ := ed25519.GenerateKey(nil)
+		c, err := r.Create(context.Background(), "a", pub, tt.from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		no := errors.New("no passkey")
+		_, err = r.SetScope(context.Background(), c.ID, tt.to, func() error { return no })
+		if errors.Is(err, no) != tt.want || err != nil && !tt.want {
+			t.Errorf("%s: err = %v, want asked = %v", name, err, tt.want)
+		}
+		if got, _ := r.Get(context.Background(), c.ID); tt.want && got.Revision != 1 {
+			t.Errorf("%s: the scope was saved anyway", name)
 		}
 	}
 }

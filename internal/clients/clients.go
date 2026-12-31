@@ -140,18 +140,39 @@ func (r *Registry) List(ctx context.Context) ([]Client, error) {
 	return all, err
 }
 
-// SetScope replaces the scope. scope must be Checked.
-func (r *Registry) SetScope(ctx context.Context, id string, scope Scope) (Client, error) {
-	return r.change(ctx, id, func(c *Client) { c.Scope = scope })
+// Widens reports whether next allows anything that s does not. An empty list of
+// routes means every route, so clearing the list widens. When in doubt, such as
+// with a route that an old wildcard may cover, it says yes.
+func (s Scope) Widens(next Scope) bool {
+	added := func(old, new []string) bool {
+		return slices.ContainsFunc(new, func(v string) bool { return !slices.Contains(old, v) })
+	}
+	return added(s.Secrets, next.Secrets) || next.RateLimitPerMin > s.RateLimitPerMin ||
+		len(s.Routes) > 0 && (len(next.Routes) == 0 || added(s.Routes, next.Routes))
+}
+
+// SetScope replaces the scope. scope must be Checked. allowWider is asked before
+// a change that widens it, and its error stops the change.
+func (r *Registry) SetScope(ctx context.Context, id string, scope Scope, allowWider func() error) (Client, error) {
+	return r.change(ctx, id, func(c *Client) error {
+		if c.Scope.Widens(scope) {
+			if err := allowWider(); err != nil {
+				return err
+			}
+		}
+		c.Scope = scope
+		return nil
+	})
 }
 
 // Revoke cuts a client off for good. The new token version makes every live
 // token fail on its next use (A3).
 func (r *Registry) Revoke(ctx context.Context, id string) (Client, error) {
 	for {
-		c, err := r.change(ctx, id, func(c *Client) {
+		c, err := r.change(ctx, id, func(c *Client) error {
 			c.Status = StatusDisabled
 			c.TokenVersion++
+			return nil
 		})
 		// Revoking must not fail because someone edited the scope just now.
 		if !errors.Is(err, ErrConflict) || ctx.Err() != nil {
@@ -160,12 +181,14 @@ func (r *Registry) Revoke(ctx context.Context, id string) (Client, error) {
 	}
 }
 
-func (r *Registry) change(ctx context.Context, id string, edit func(*Client)) (Client, error) {
+func (r *Registry) change(ctx context.Context, id string, edit func(*Client) error) (Client, error) {
 	c, err := r.Get(ctx, id)
 	if err != nil {
 		return Client{}, err
 	}
-	edit(&c)
+	if err := edit(&c); err != nil {
+		return Client{}, err
+	}
 	return c, r.table.Put(ctx, c)
 }
 

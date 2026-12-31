@@ -12,6 +12,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
@@ -169,11 +170,15 @@ func TestLocalOnly(t *testing.T) {
 	}
 }
 
-// Every route that changes something asks for a passkey, except revoking. A new
-// route must be added here, so its owner has to think about it.
+func noPasskey(*http.Request) error {
+	return problem.New(http.StatusForbidden, "passkey_required", "")
+}
+
+// Every route that changes something asks for a passkey first, except revoking
+// and narrowing a scope.
 func TestWhichRoutesNeedAPasskey(t *testing.T) {
-	h := New(slog.New(slog.DiscardHandler), nil, nil, nil).Handler(NoPasskeyYet) // would crash if a handler ran
-	for _, route := range []string{"PUT /secrets/A", "PATCH /secrets/A/policy", "DELETE /secrets/A", "POST /clients", "PATCH /clients/x/scope"} {
+	h := New(slog.New(slog.DiscardHandler), nil, nil, nil).Handler(noPasskey) // would crash if a handler ran
+	for _, route := range []string{"PUT /secrets/A", "PATCH /secrets/A/policy", "DELETE /secrets/A", "POST /clients"} {
 		method, path, _ := strings.Cut(route, " ")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(createBody)))
@@ -181,9 +186,25 @@ func TestWhichRoutesNeedAPasskey(t *testing.T) {
 			t.Errorf("%s: %d %s, want 403 passkey_required", route, rec.Code, rec.Body)
 		}
 	}
+
 	x := newHarness(t)
-	x.h = x.api.Handler(NoPasskeyYet)
-	if rec := x.do("POST", "/clients/x/revoke", ""); rec.Code != http.StatusNotFound {
-		t.Errorf("revoke: %d, want it to run without a passkey", rec.Code)
+	if rec := x.do("POST", "/clients", clientBody); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+	x.h = x.api.Handler(noPasskey)
+	for _, tt := range []struct {
+		name, body string
+		want       int
+	}{
+		{"narrowing", `{"secrets":["GITHUB_TOKEN"],"routes":["GET /user"],"rate_limit_per_min":10}`, http.StatusOK},
+		{"clearing the routes", `{"secrets":["GITHUB_TOKEN"],"routes":[],"rate_limit_per_min":10}`, http.StatusForbidden},
+		{"another secret", `{"secrets":["GITHUB_TOKEN","OTHER"],"routes":["GET /user"],"rate_limit_per_min":10}`, http.StatusForbidden},
+	} {
+		if rec := x.do("PATCH", "/clients/"+clientID+"/scope", tt.body); rec.Code != tt.want {
+			t.Errorf("%s: %d %s, want %d", tt.name, rec.Code, rec.Body, tt.want)
+		}
+	}
+	if rec := x.do("POST", "/clients/"+clientID+"/revoke", ""); rec.Code != http.StatusOK {
+		t.Errorf("revoke: %d, want it to work without a passkey", rec.Code)
 	}
 }
