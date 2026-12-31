@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -208,4 +209,28 @@ func TestSecretsRevision(t *testing.T) {
 	if _, _, err := s.Set(ctx, "B", value, githubPolicy(t), 1); !errors.Is(err, ErrConflict) {
 		t.Errorf("rotating a secret that is gone: err = %v, want ErrConflict", err)
 	}
+}
+
+// Requests that arrive together after 24 h all want to drop the previous version.
+// One of them does it, and none of them may fail.
+func TestSecretsDropThePreviousVersionTogether(t *testing.T) {
+	testStores(t, func(t *testing.T, store SecretStore) {
+		ctx := context.Background()
+		s, clock := newSecrets(t, store)
+		for range 2 {
+			if _, _, err := s.Set(ctx, "A", []byte("ghp_TESTONLY0001"), githubPolicy(t), AnyRevision); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clock.t = clock.t.Add(PreviousTTL)
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				if rec, err := s.load(ctx, "A"); err != nil || rec.Previous != nil {
+					t.Errorf("load: previous version %v, err %v", rec.Previous != nil, err)
+				}
+			})
+		}
+		wg.Wait()
+	})
 }

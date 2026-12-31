@@ -116,7 +116,13 @@ func (s *Secrets) load(ctx context.Context, name string) (SecretRecord, error) {
 		return rec, err
 	}
 	rec.Previous = nil
-	if err := s.store.Put(ctx, rec); err != nil {
+	err = s.store.Put(ctx, rec)
+	if errors.Is(err, ErrConflict) {
+		// Another request dropped it first, or the owner changed the secret. Either
+		// way the stored record is the right one, and this request must not fail.
+		return s.store.Get(ctx, name)
+	}
+	if err != nil {
 		return SecretRecord{}, err
 	}
 	rec.Revision++
