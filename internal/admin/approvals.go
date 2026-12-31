@@ -18,6 +18,8 @@ type approvalJSON struct {
 	Host        string    `json:"host"`
 	Path        string    `json:"path"`
 	Query       string    `json:"query"`
+	Headers     string    `json:"headers"`
+	HeadersCut  bool      `json:"headers_cut"`
 	Body        string    `json:"body"`
 	BodySize    int       `json:"body_size"`
 	BodyCut     bool      `json:"body_cut"`
@@ -29,7 +31,8 @@ type approvalJSON struct {
 func toApprovalJSON(a approval.Approval) approvalJSON {
 	return approvalJSON{
 		ApprovalID: a.ID, ClientID: a.ClientID, ClientName: a.ClientName, SecretNames: a.SecretNames,
-		Method: a.Method, Host: a.Host, Path: a.Path, Query: a.Query, Body: a.Body.Text, BodySize: a.Body.Size, BodyCut: a.Body.Cut,
+		Method: a.Method, Host: a.Host, Path: a.Path, Query: a.Query,
+		Headers: a.Headers.Text, HeadersCut: a.Headers.Cut, Body: a.Body.Text, BodySize: a.Body.Size, BodyCut: a.Body.Cut,
 		Status: string(a.Status), CreatedAt: a.CreatedAt, ExpiresAt: time.Unix(a.ExpiresAt, 0).UTC(),
 	}
 }

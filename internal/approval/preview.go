@@ -2,6 +2,8 @@ package approval
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -9,7 +11,7 @@ import (
 
 const maxPreview = 2 << 10
 
-// NewPreview shortens a body and makes it safe to read. mask hides anything that
+// NewPreview shortens a text and makes it safe to read. mask hides anything that
 // looks like a real key.
 func NewPreview(body []byte, mask func(string) string) Preview {
 	p := Preview{Size: len(body)}
@@ -28,6 +30,16 @@ func NewPreview(body []byte, mask func(string) string) Preview {
 	}
 	p.Text = text
 	return p
+}
+
+// NewHeaderPreview lists every header, because one can change what a request does,
+// such as the account that it is for.
+func NewHeaderPreview(headers map[string]string, mask func(string) string) Preview {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		fmt.Fprintf(&b, "%s: %s\n", name, headers[name])
+	}
+	return NewPreview([]byte(b.String()), mask)
 }
 
 // Visible writes out characters that do not show, such as the ones that reverse

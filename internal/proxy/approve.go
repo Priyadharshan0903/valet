@@ -44,7 +44,8 @@ func (h *Handler) approve(ctx context.Context, c *call, out *outbound, ids []str
 	}
 	a, err := h.Approvals.Create(ctx, approval.Approval{
 		ClientID: c.client.ID, ClientName: c.client.Name, RequestHash: req.Hash(), SecretNames: req.SecretNames,
-		Method: out.method, Host: out.host, Path: c.entry.Path, Query: query, Body: approval.NewPreview(out.Body, mask),
+		Method: out.method, Host: out.host, Path: c.entry.Path, Query: query,
+		Headers: approval.NewHeaderPreview(out.Headers, mask), Body: approval.NewPreview(out.Body, mask),
 	})
 	if err != nil {
 		return false, err

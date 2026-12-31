@@ -254,10 +254,10 @@ valetctl secret policy GITHUB_TOKEN --approval-route "DELETE /repos/*/*"
 ```
 
 The call then waits. With `valetctl run`, the tool just sees a slow request, for up
-to 5 minutes. You open Approvals in the dashboard, look at the method, address and
-start of the body, and approve it with your passkey or deny it. An approval covers
-that one exact request, works once and lasts 15 minutes. A client can have 5
-requests waiting.
+to 5 minutes. You open Approvals in the dashboard, look at the method, address,
+headers and start of the body, and approve it with your passkey or deny it. An
+approval covers that one exact request, works once and lasts 15 minutes. A client
+can have 5 requests waiting.
 
 Approvals need the dashboard. Without it, these routes are closed. `valetctl` cannot
 approve anything, because an agent on your machine could run it.

@@ -40,7 +40,7 @@ const entry: AuditEntry = {
 // The Go test puts the ID of a waiting request in the place of "APPROVAL".
 const approval: Approval = {
   approval_id: "APPROVAL", client_id: client.client_id, client_name: "laptop", secret_names: ["GITHUB_TOKEN"], method: "DELETE",
-  host: "api.github.com", path: "/repos/me/app", query: "", body: "", body_size: 0, body_cut: false, status: "pending",
+  host: "api.github.com", path: "/repos/me/app", query: "", headers: "", headers_cut: false, body: "", body_size: 0, body_cut: false, status: "pending",
   created_at: when, expires_at: when,
 };
 const added: Omit<Passkey, "last_used_at"> = { id: "AAAA", name: "Laptop", created_at: when };

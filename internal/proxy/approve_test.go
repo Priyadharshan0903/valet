@@ -93,7 +93,8 @@ func TestApprovedRequestRunsOnce(t *testing.T) {
 	if err != nil || len(all) != 1 {
 		t.Fatal(all, err)
 	}
-	if a := all[0]; a.Query != "force=1" || a.Path != "/repos/app" || a.Body.Text != `{"why":"`+Redacted+`"}` || a.SecretNames[0] != "GITHUB_TOKEN" {
+	if a := all[0]; a.Query != "force=1" || a.Path != "/repos/app" || a.Body.Text != `{"why":"`+Redacted+`"}` ||
+		a.Headers.Text != "Authorization: Bearer {{secret:GITHUB_TOKEN}}\nX-Reason: cleanup\n" || a.SecretNames[0] != "GITHUB_TOKEN" {
 		t.Errorf("the owner sees %+v", a)
 	}
 

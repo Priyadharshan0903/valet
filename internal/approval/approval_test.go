@@ -223,6 +223,11 @@ func TestPreview(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
+	got := NewHeaderPreview(map[string]string{"Stripe-Account": "acct_1", "Authorization": "Bearer {{secret:A}}", "X": "TESTONLY-key"}, mask)
+	if got.Text != "Authorization: Bearer {{secret:A}}\nStripe-Account: acct_1\nX: [hidden]\n" {
+		t.Errorf("headers: %q", got.Text)
+	}
+
 	// A key at the cut must not show its first half.
 	if got := NewPreview([]byte(strings.Repeat("a", maxPreview-4)+"TESTONLY-key"), mask); strings.Contains(got.Text, "TEST") {
 		t.Error("the preview shows a part of a key")

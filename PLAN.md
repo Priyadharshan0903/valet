@@ -134,7 +134,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 **`valet_approvals`** (PK `approval_id`, TTL 15 min)
 - `client_id`, `client_name`, `request_hash`, `status` (`pending` | `approved` | `denied` | `used`), `created_at`, `decided_at`
 - `request_hash`: SHA-256 over client, method, full URL, every forwarded header with its value, body and secret names. Each part comes after its length, so that two different requests never give the same input.
-- What the owner sees: `secret_names`, `method`, `host`, `path`, `query` and a preview of the body (first 2 KB, known key formats masked, invisible characters written out). The preview is removed when the owner decides.
+- What the owner sees: `secret_names`, `method`, `host`, `path`, `query`, the headers and the body (the first 2 KB of each, known key formats masked, invisible characters written out). Headers count because one can change what a request does, such as `Stripe-Account`. Headers and body are removed when the owner decides.
 - One extra record per client (`open#<client_id>`) lists its waiting requests, so the limit of 5 holds even for requests that arrive together.
 
 **`valet_audit`** (PK `client_id`, SK `ts#request_id`, TTL 90 days; index `by_day` with PK UTC day and the same SK, to list all clients)

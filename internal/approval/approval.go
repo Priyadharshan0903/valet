@@ -54,18 +54,19 @@ type Approval struct {
 	Host        string    `dynamodbav:"host"`
 	Path        string    `dynamodbav:"path"`
 	Query       string    `dynamodbav:"query"`
-	Body        Preview   `dynamodbav:"body"` // gone once the owner has decided
+	Headers     Preview   `dynamodbav:"headers"` // one "Name: value" per line, gone once the owner has decided
+	Body        Preview   `dynamodbav:"body"`    // the same
 	Status      Status    `dynamodbav:"status"`
 	CreatedAt   time.Time `dynamodbav:"created_at"`
 	DecidedAt   time.Time `dynamodbav:"decided_at"`
 	ExpiresAt   int64     `dynamodbav:"expires_at"`
 }
 
-// Preview is the start of a request body, safe to show.
+// Preview is the start of a text from the request, safe to show.
 type Preview struct {
 	Text string `dynamodbav:"text"`
-	Size int    `dynamodbav:"size"` // of the whole body, in bytes
-	Cut  bool   `dynamodbav:"cut"`  // the body is longer than Text shows
+	Size int    `dynamodbav:"size"` // of the whole text, in bytes
+	Cut  bool   `dynamodbav:"cut"`  // Text does not show everything
 }
 
 // Open lists what one client is waiting for. It lives in the same table, so that
@@ -237,7 +238,7 @@ func (s *Store) List(ctx context.Context) ([]Approval, error) {
 	all = slices.DeleteFunc(all, func(a Approval) bool { return a.Status == "" })
 	for i := range all {
 		if all[i].Status = s.status(all[i]); all[i].Status != Pending {
-			all[i].Body = Preview{} // DynamoDB can be late in deleting it
+			all[i].Headers, all[i].Body = Preview{}, Preview{} // DynamoDB can be late in deleting it
 		}
 	}
 	slices.SortFunc(all, func(a, b Approval) int {
@@ -256,7 +257,7 @@ func (s *Store) Decide(ctx context.Context, id string, approve bool) (Approval, 
 	if a.Status != Pending {
 		return Approval{}, over
 	}
-	a.Status, a.DecidedAt, a.Body = Denied, s.now(), Preview{}
+	a.Status, a.DecidedAt, a.Headers, a.Body = Denied, s.now(), Preview{}, Preview{}
 	if approve {
 		a.Status = Approved
 	}

@@ -19,7 +19,8 @@ func TestApprovals(t *testing.T) {
 		t.Helper()
 		a, err := store.Create(context.Background(), approval.Approval{
 			ClientID: "cli_a", ClientName: "laptop", RequestHash: "HASH", SecretNames: []string{"A"}, Method: "DELETE",
-			Host: "example.com", Path: "/x", Query: "q=1", Body: approval.Preview{Text: "hello", Size: 9000, Cut: true},
+			Host: "example.com", Path: "/x", Query: "q=1",
+			Headers: approval.Preview{Text: "Stripe-Account: acct_1\n"}, Body: approval.Preview{Text: "hello", Size: 9000, Cut: true},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -38,7 +39,7 @@ func TestApprovals(t *testing.T) {
 
 	x.h = x.api.Dashboard(noPasskey, store)
 	rec := x.do("GET", "/approvals", "")
-	for _, want := range []string{`"approval_id":"` + id, `"query":"q=1"`, `"body":"hello","body_size":9000,"body_cut":true`, `"status":"pending"`} {
+	for _, want := range []string{`"approval_id":"` + id, `"query":"q=1"`, `"headers":"Stripe-Account: acct_1\n","headers_cut":false`, `"body":"hello","body_size":9000,"body_cut":true`, `"status":"pending"`} {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("list: %d %s, want %s", rec.Code, rec.Body, want)
 		}

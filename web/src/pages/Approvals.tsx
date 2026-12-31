@@ -12,9 +12,18 @@ const TONE: Record<ApprovalStatus, Tone> = {
   pending: "warn", approved: "ok", used: "neutral", denied: "bad", expired: "neutral",
 };
 
-/** The start of the request body. It is text, so nothing in it can act on the page. */
+/** Headers and the start of the body. It is all text, so nothing in it can act on the page. */
+function Details({ of: a }: { of: Approval }) {
+  return (
+    <>
+      <pre className={s.body}>{a.headers}</pre>
+      {a.headers_cut && <div className={s.cut} role="note">These are not all headers. Deny the request if you did not expect that.</div>}
+      {a.body_size === 0 ? <div className={T.hint}>No body</div> : <Body of={a} />}
+    </>
+  );
+}
+
 function Body({ of: a }: { of: Approval }) {
-  if (a.body_size === 0) return <div className={T.hint}>No body</div>;
   return (
     <>
       <pre className={s.body}>{a.body}</pre>
@@ -88,7 +97,7 @@ export function ApprovalsPage() {
                             <BrandIcon host={a.host} size={18} />
                             <div>
                               <Method>{a.method}</Method> <span className="mono">{a.host}{a.path}{a.query && `?${a.query}`}</span>
-                              <Body of={a} />
+                              <Details of={a} />
                               <div className={T.hint}><span className="mono">{a.approval_id}</span></div>
                             </div>
                           </div>

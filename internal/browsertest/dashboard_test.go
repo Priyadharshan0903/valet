@@ -88,13 +88,15 @@ func TestDashboard(t *testing.T) {
 	// Approve a request that waits, with the passkey check from before.
 	waiting, err := srv.Approvals.Create(context.Background(), approval.Approval{
 		ClientID: "cli_x", ClientName: "laptop", SecretNames: []string{"GITHUB_TOKEN"}, Method: "DELETE",
-		Host: "api.github.com", Path: "/repos/me/app", Query: "force=1", Body: approval.Preview{Text: evilName, Size: 9000, Cut: true},
+		Host: "api.github.com", Path: "/repos/me/app", Query: "force=1",
+		Headers: approval.Preview{Text: "X-Reason: cleanup\n"}, Body: approval.Preview{Text: evilName, Size: 9000, Cut: true},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.click(`//nav//a[starts-with(normalize-space(), "Approvals")]`)
 	p.waitFor(`//td[contains(., "api.github.com/repos/me/app?force=1")]//pre[contains(., "<img src=x")]`)
+	p.waitFor(`//td//pre[contains(., "X-Reason: cleanup")]`)
 	p.waitFor(`//*[@role="note"][contains(., "9,000 bytes")]`)
 	p.click(button("Approve"))
 	p.until("the approval is stored", func() bool {
