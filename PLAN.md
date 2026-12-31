@@ -269,8 +269,8 @@ Known limits, to state in the README: tools that ignore proxy or CA variables wi
 - P8. Secret names starting with `VALET_` are reserved and refused by the admin API.
 
 **SSRF guard**
-- F1. Scheme must be `https`; port must be 443 unless the secret policy lists another.
-- F2. Valet resolves DNS itself and rejects if **any** resolved IP is in: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4`, `::1/128`, `fc00::/7`, `fe80::/10`, plus IPv4-mapped IPv6 forms of all of the above.
+- F1. Scheme must be `https`; port must be 443. The policy has no port setting in v1. A host given as an IP address, in any spelling, is refused.
+- F2. Valet resolves DNS itself and rejects if **any** resolved IP is in: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4`, `::1/128`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`, plus IPv4-mapped IPv6 forms of all of the above, and the IPv6 ranges that can hide an IPv4 address: `::/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, Teredo `2001::/32` and 6to4 `2002::/16`.
 - F3. Valet dials the **checked IP** (custom `DialContext`) with TLS SNI and certificate verification against the original hostname. This blocks DNS rebinding.
 - F4. Redirects are never followed (`CheckRedirect` returns `http.ErrUseLastResponse`).
 - F5. `Transport.Proxy` is nil (environment proxies ignored). Timeouts: dial 5 s, TLS 5 s, response headers 10 s, total 25 s.
@@ -405,8 +405,8 @@ Issue 2b, proxy:
 
 ### Phase 3: SSRF guard
 Concept: safe outbound requests.
-- [ ] `ssrf` package: resolver + IP checks (F2), dial checked IP (F3), F1, F4, F5
-- [ ] Tests: each blocked range; IPv4-mapped IPv6; DNS rebinding with a fake resolver returning public then private IP; redirect to `169.254.169.254` not followed; timeout behaviour
+- [x] `ssrf` package: resolver + IP checks (F2), dial checked IP (F3), F1, F4, F5
+- [x] Tests: each blocked range; IPv4-mapped IPv6; DNS rebinding with a fake resolver returning public then private IP; redirect to `169.254.169.254` not followed; timeout behaviour
 - **Done when:** all F rules have passing tests and the proxy uses only the safe transport.
 
 ### Phase 4: Local helper
