@@ -74,9 +74,11 @@ erDiagram
     int expires_at "TTL 5 min"
   }
   ADMIN {
-    string id PK "VALET_SIGNING_KEY for now"
+    string id PK "VALET_SIGNING_KEY, or session#hash"
     bytes ciphertext "sealed token signing key"
-    int expires_at "TTL, for sessions in phase 8"
+    int github_id "session: who signed in"
+    time seen_at "session: ends after an idle hour"
+    int expires_at "TTL, session: 12 h"
   }
 
   CLIENTS }o--o{ SECRETS : "scope lists"
@@ -133,6 +135,8 @@ the request, and it still gets its audit entry.
 - **The token signing key is a sealed secret** under the reserved name
   `VALET_SIGNING_KEY`. The first request that needs it creates it with a
   conditional put, so two instances can never end up with two keys.
+- **A session is stored by its hash.** The cookie itself is not in the database, so
+  a copy of the table signs nobody in.
 - **`List` never fetches sealed values.** It uses a projection of the display
   fields, so a bug in the list handler has no ciphertext to leak.
 

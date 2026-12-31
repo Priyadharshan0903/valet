@@ -147,7 +147,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 
 - HTTP server: `net/http` (Go 1.22+ routing patterns), `log/slog` for JSON logs
 - Lambda: `github.com/aws/aws-lambda-go`, `github.com/awslabs/aws-lambda-go-api-proxy` (httpadapter for API Gateway v2) so the same `http.Handler` runs locally and on Lambda
-- AWS: `github.com/aws/aws-sdk-go-v2` (`kms`, `dynamodb`, `config`)
+- AWS: `github.com/aws/aws-sdk-go-v2` (`kms`, `dynamodb`, `ssm`, `config`)
 - Crypto: stdlib `crypto/aes`, `crypto/cipher` (GCM), `crypto/ed25519`, `crypto/rand`, `crypto/sha256`
 - JWT / JWS / JWK: `github.com/go-jose/go-jose/v4`
 - Passkeys: `github.com/go-webauthn/webauthn`
@@ -458,8 +458,8 @@ Concept: infrastructure as code.
 Concept: SPA security.
 
 Issue 8a, login:
-- [ ] GitHub OAuth login with server-side code exchange; owner-only (D5)
-- [ ] Session cookie D1, CSRF D2, no GET mutations D3
+- [x] GitHub OAuth login with server-side code exchange; owner-only (D5)
+- [x] Session cookie D1, CSRF D2, no GET mutations D3
 
 Issue 8b, passkeys and going live:
 - [ ] Passkey registration + step-up D4
