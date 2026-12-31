@@ -40,3 +40,16 @@ type ProxyResponse struct {
 
 // Problem is how every error comes back.
 type Problem = problem.Problem
+
+// TokenRequest is the body of POST /v1/token.
+type TokenRequest struct {
+	// ClientAssertion is a JWT signed with the client's private key.
+	ClientAssertion string `json:"client_assertion"`
+}
+
+// TokenResponse holds a short-lived access token.
+type TokenResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in"` // seconds
+}

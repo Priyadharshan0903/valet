@@ -9,6 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.36
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.6
 	github.com/aws/aws-sdk-go-v2/service/kms v1.66.3
+	github.com/go-jose/go-jose/v4 v4.1.9
 	golang.org/x/term v0.49.0
 )
 
