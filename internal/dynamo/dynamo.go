@@ -20,7 +20,11 @@ import (
 type Table struct {
 	Name string
 	Key  string // partition key, always a string
+	TTL  bool   // records expire through TTLAttribute
 }
+
+// TTLAttribute holds the time a record expires, in epoch seconds.
+const TTLAttribute = "expires_at"
 
 // New returns a client for real DynamoDB, using the ambient AWS identity.
 func New(ctx context.Context) (*dynamodb.Client, error) {
@@ -65,6 +69,15 @@ func EnsureTables(ctx context.Context, db *dynamodb.Client, tables ...Table) err
 		wait := dynamodb.NewTableExistsWaiter(db)
 		if err := wait.Wait(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(t.Name)}, 30*time.Second); err != nil {
 			return fmt.Errorf("dynamo: wait for table %s: %w", t.Name, err)
+		}
+		if t.TTL {
+			_, err := db.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+				TableName:               aws.String(t.Name),
+				TimeToLiveSpecification: &types.TimeToLiveSpecification{AttributeName: aws.String(TTLAttribute), Enabled: aws.Bool(true)},
+			})
+			if err != nil {
+				return fmt.Errorf("dynamo: turn on TTL for %s: %w", t.Name, err)
+			}
 		}
 	}
 	return nil
