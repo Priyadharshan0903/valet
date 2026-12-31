@@ -7,16 +7,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
-)
-
-const (
-	encodingUTF8   = "utf8"
-	encodingBase64 = "base64"
 )
 
 var methods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}
@@ -41,13 +37,7 @@ func (o *outbound) policyRequest() policy.Request {
 // parse reads the body of /v1/proxy and refuses anything ambiguous, so that
 // Valet, Go's HTTP client and the destination all see the same request.
 func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
-	var in struct {
-		Method       string            `json:"method"`
-		URL          string            `json:"url"`
-		Headers      map[string]string `json:"headers"`
-		Body         string            `json:"body"`
-		BodyEncoding string            `json:"body_encoding"`
-	}
+	var in api.ProxyRequest
 	if err := httpjson.Decode(w, r, maxJSON, &in); err != nil {
 		return nil, err
 	}
@@ -62,9 +52,9 @@ func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
 
 	var err error
 	switch in.BodyEncoding {
-	case "", encodingUTF8:
+	case "", api.EncodingUTF8:
 		out.Body = []byte(in.Body)
-	case encodingBase64:
+	case api.EncodingBase64:
 		if out.Body, err = base64.StdEncoding.DecodeString(in.Body); err != nil {
 			return nil, invalid("The body is not valid base64.")
 		}
