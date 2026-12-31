@@ -9,7 +9,7 @@ DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
 DYNAMODB_ENDPOINT := http://127.0.0.1:8000
 
-.PHONY: help dev db-up db-down run test test-db cover vet lint vuln build build-lambda infra-check check
+.PHONY: help dev db-up db-down run test test-db test-browser contract cover vet lint vuln build build-lambda infra-check check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -33,6 +33,14 @@ test: ## Run all tests with the race detector (DynamoDB tests need test-db)
 
 test-db: db-up ## Run all tests, including the ones that need DynamoDB Local
 	VALET_TEST_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go test -race ./...
+
+# Needs Chrome, and CHROMEWEBDRIVER set to the directory of chromedriver.
+test-browser: ## Build the dashboard and try it in a real browser
+	cd web && VITE_USE_MOCK=false VITE_API_URL=http://localhost:18787 npm run build
+	go test -count=1 -v ./internal/browsertest
+
+contract: ## Record the dashboard's API calls, after a change in web/src/api
+	cd web && npm run -s contract
 
 cover: ## Run tests and open the coverage report
 	go test -coverprofile=coverage.out ./...
