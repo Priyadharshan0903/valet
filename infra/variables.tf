@@ -53,3 +53,14 @@ variable "github_owner_id" {
     error_message = "Set github_client_id and github_owner_id together."
   }
 }
+
+variable "approval_alerts" {
+  description = "Send a push message through ntfy when a request waits for your approval."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.approval_alerts || var.github_client_id != ""
+    error_message = "Alerts need the dashboard, because you approve requests there. Set github_client_id too."
+  }
+}
