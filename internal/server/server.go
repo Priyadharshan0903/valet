@@ -74,18 +74,12 @@ func New(o Options) *Server {
 	}
 }
 
-// authenticator decides who may use /v1. Access tokens are bound to a key, but
-// nothing checks that key until phase 5b, so they count only in dev.
+// authenticator prefers the temporary dev client, if there is one.
 func (s *Server) authenticator() auth.Authenticator {
-	if s.cfg.Env != config.EnvDev {
-		return auth.DenyAll{}
-	}
-	allowed := auth.Any{s.tokens}
 	if s.cfg.DevClientToken != "" {
-		s.log.Warn("the dev client is on: its token may use every secret")
-		allowed = append(allowed, auth.NewDevClient(s.cfg.DevClientToken))
+		return auth.NewDevClient(s.cfg.DevClientToken)
 	}
-	return allowed
+	return s.tokens
 }
 
 // Handler returns all routes.

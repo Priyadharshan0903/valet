@@ -2,13 +2,12 @@ package valet
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,112 +15,135 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Priyadharshan0903/valet/internal/auth"
-	"github.com/Priyadharshan0903/valet/internal/clients"
-	"github.com/Priyadharshan0903/valet/internal/table"
-	"github.com/Priyadharshan0903/valet/internal/vault"
+	"github.com/Priyadharshan0903/valet/internal/valettest"
 )
 
-// server is the real token endpoint. It keeps every request body, so a test can
-// check that the private key was never sent.
-type server struct {
-	*httptest.Server
-	registry *clients.Registry
-	mu       sync.Mutex
-	bodies   []string
-}
-
-func newServer(t *testing.T) *server {
+// start runs the real server with one registered client.
+func start(t *testing.T, destination http.HandlerFunc) (*valettest.Server, *Client) {
 	t.Helper()
-	keys, err := vault.NewEphemeralLocalKeyProvider()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &server{registry: clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now)}
-	var tokens http.Handler
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		s.mu.Lock()
-		s.bodies = append(s.bodies, string(raw))
-		s.mu.Unlock()
-		r.Body = io.NopCloser(strings.NewReader(string(raw)))
-		tokens.ServeHTTP(w, r)
-	}))
-	t.Cleanup(s.Close)
-	u, _ := url.Parse(s.URL)
-	tokens = auth.NewTokens(auth.TokensConfig{
-		PublicURL: u, Keys: keys, Clients: s.registry, Admin: table.New[auth.SealedKey](nil, auth.AdminTable),
-		Replays: table.New[auth.JTI](nil, auth.ReplayTable), Denylist: table.New[auth.JTI](nil, auth.DenylistTable),
-		Log: slog.New(slog.DiscardHandler), Now: time.Now,
-	})
-	return s
-}
-
-func newTestClient(t *testing.T, s *server) *Client {
-	t.Helper()
+	srv := valettest.Start(t, destination)
 	key, err := GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := s.registry.Create(context.Background(), "laptop", key.Public(), clients.Scope{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reg.ID != key.ClientID() {
+	if reg := srv.Register(t, "laptop", key.Public()); reg.ID != key.ClientID() {
 		t.Fatalf("the server calls the client %s, the SDK %s", reg.ID, key.ClientID())
 	}
-	c, err := New(s.URL, key)
+	c, err := New(srv.URL, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return srv, c
 }
 
-func TestTokenIsReusedAndRefreshed(t *testing.T) {
-	s := newServer(t)
-	c := newTestClient(t, s)
+func nothing(http.ResponseWriter, *http.Request) {}
+
+func count(srv *valettest.Server, path string) (n int) {
+	for _, r := range srv.Requests() {
+		if r.Path == path {
+			n++
+		}
+	}
+	return n
+}
+
+func TestCatalogAndProxy(t *testing.T) {
+	srv, c := start(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+valettest.RealKey {
+			t.Errorf("the destination got %q", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(http.StatusTeapot)
+	})
 	ctx := context.Background()
-
-	var wg sync.WaitGroup
-	for range 10 {
-		wg.Go(func() {
-			if _, err := c.accessToken(ctx); err != nil {
-				t.Error(err)
-			}
-		})
+	entries, err := c.Catalog(ctx)
+	if err != nil || len(entries) != 1 || entries[0].Name != "GITHUB_TOKEN" {
+		t.Fatalf("Catalog = %+v, %v", entries, err)
 	}
-	wg.Wait()
-	if len(s.bodies) != 1 {
-		t.Fatalf("10 callers caused %d token requests, want 1", len(s.bodies))
+	req := ProxyRequest{Method: "GET", URL: "https://example.com/user", Headers: map[string]string{"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"}}
+	resp, err := c.Proxy(ctx, req)
+	if err != nil || resp.Status != http.StatusTeapot {
+		t.Fatalf("Proxy = %+v, %v; want the answer of the destination", resp, err)
 	}
-
-	// The local clock moves, so the SDK asks for a new token a minute early.
-	first, _ := c.accessToken(ctx)
-	real := time.Now()
-	c.expires = real.Add(refreshBefore - time.Second)
-	second, err := c.accessToken(ctx)
-	if err != nil || second == first || len(s.bodies) != 2 {
-		t.Fatalf("the token was not refreshed (%d requests, err %v)", len(s.bodies), err)
+	req.URL = "https://example.com/admin"
+	_, err = c.Proxy(ctx, req)
+	if e, ok := errors.AsType[*Error](err); !ok || e.Code != "route_not_allowed" || e.Status != http.StatusForbidden {
+		t.Fatalf("err = %v, want route_not_allowed", err)
 	}
 
-	seed := fmt.Sprintf("%x", c.key.private.Seed())
-	for _, b := range s.bodies {
-		if strings.Contains(b, seed) || strings.Contains(b, `"d"`) {
+	// Every request has a proof of its own, and nothing holds the private key.
+	seed := base64.RawURLEncoding.EncodeToString(c.key.private.Seed())
+	seen := map[string]bool{}
+	for _, r := range srv.Requests() {
+		proof := r.Header.Get("DPoP")
+		if proof == "" || seen[proof] {
+			t.Errorf("%s: the proof is missing or was used before", r.Path)
+		}
+		seen[proof] = true
+		if strings.Contains(fmt.Sprint(r), seed) {
 			t.Fatal("the private key was sent")
 		}
 	}
 }
 
-func TestUnknownClientGetsAnError(t *testing.T) {
-	s := newServer(t)
+func TestTokenIsReusedAndRefreshed(t *testing.T) {
+	srv, c := start(t, nothing)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if _, err := c.Catalog(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := count(srv, "/v1/token"); n != 1 {
+		t.Fatalf("10 calls made %d token requests, want 1", n)
+	}
+	first := c.token
+	c.expires = time.Now().Add(refreshBefore - time.Second)
+	if _, err := c.Catalog(ctx); err != nil || c.token == first {
+		t.Fatalf("the token was not replaced a minute before it expires (err %v)", err)
+	}
+}
+
+// Valet can stop accepting a token before it expires.
+func TestRefusedTokenIsReplacedOnce(t *testing.T) {
+	srv, c := start(t, nothing)
+	c.token, c.expires = "TESTONLY-stale", time.Now().Add(time.Hour)
+	if _, err := c.Catalog(context.Background()); err != nil {
+		t.Fatalf("no retry with a new token: %v", err)
+	}
+	if n := count(srv, "/v1/catalog"); n != 2 {
+		t.Errorf("%d calls, want 2", n)
+	}
+
+	if _, err := srv.Clients.Revoke(context.Background(), c.key.ClientID()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Catalog(context.Background())
+	if e, ok := errors.AsType[*Error](err); !ok || e.Code != "invalid_client" {
+		t.Errorf("err = %v, want invalid_client for a revoked client", err)
+	}
+	if n := count(srv, "/v1/catalog"); n != 3 {
+		t.Errorf("%d calls, want 3: the SDK must not retry without a new token", n)
+	}
+}
+
+func TestAnswerThatIsNotFromValet(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, "<html>gateway</html>")
+	}))
+	defer srv.Close()
 	key, _ := GenerateKey()
-	c, err := New(s.URL, key)
+	c, err := New(srv.URL, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.accessToken(context.Background())
-	if e, ok := errors.AsType[*Error](err); !ok || e.Code != "invalid_client" || e.Status != http.StatusUnauthorized {
-		t.Fatalf("err = %v, want invalid_client", err)
+	_, err = c.Catalog(context.Background())
+	if _, refused := errors.AsType[*Error](err); err == nil || refused {
+		t.Fatalf("err = %v, want a plain error", err)
 	}
 }
 
