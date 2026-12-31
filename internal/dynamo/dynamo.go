@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -16,12 +17,18 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// Table describes a table's key. In AWS, Terraform creates the same table.
+// Table describes the keys of a table. In AWS, Terraform creates the same table.
+// Every key is a string.
 type Table struct {
-	Name string
-	Key  string // partition key, always a string
-	TTL  bool   // records expire through TTLAttribute
+	Name  string
+	Key   string // partition key
+	Sort  string // sort key, empty if there is none
+	Index *Index // a second way to look records up, nil if there is none
+	TTL   bool   // records expire through TTLAttribute
 }
+
+// Index is a global secondary index that holds whole records.
+type Index struct{ Name, Key, Sort string }
 
 // TTLAttribute holds the time a record expires, in epoch seconds.
 const TTLAttribute = "expires_at"
@@ -54,12 +61,7 @@ func NewLocal(endpoint string) *dynamodb.Client {
 // prod, Terraform owns the tables.
 func EnsureTables(ctx context.Context, db *dynamodb.Client, tables ...Table) error {
 	for _, t := range tables {
-		_, err := db.CreateTable(ctx, &dynamodb.CreateTableInput{
-			TableName:            aws.String(t.Name),
-			BillingMode:          types.BillingModePayPerRequest,
-			AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String(t.Key), AttributeType: types.ScalarAttributeTypeS}},
-			KeySchema:            []types.KeySchemaElement{{AttributeName: aws.String(t.Key), KeyType: types.KeyTypeHash}},
-		})
+		_, err := db.CreateTable(ctx, createInput(t))
 		if _, exists := errors.AsType[*types.ResourceInUseException](err); exists {
 			continue
 		}
@@ -81,4 +83,37 @@ func EnsureTables(ctx context.Context, db *dynamodb.Client, tables ...Table) err
 		}
 	}
 	return nil
+}
+
+func createInput(t Table) *dynamodb.CreateTableInput {
+	in := &dynamodb.CreateTableInput{
+		TableName:   aws.String(t.Name),
+		BillingMode: types.BillingModePayPerRequest,
+		KeySchema:   keySchema(t.Key, t.Sort),
+	}
+	keys := []string{t.Key, t.Sort}
+	if t.Index != nil {
+		in.GlobalSecondaryIndexes = []types.GlobalSecondaryIndex{{
+			IndexName:  aws.String(t.Index.Name),
+			KeySchema:  keySchema(t.Index.Key, t.Index.Sort),
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+		}}
+		keys = append(keys, t.Index.Key, t.Index.Sort)
+	}
+	slices.Sort(keys)
+	for _, k := range slices.Compact(keys) {
+		if k != "" {
+			in.AttributeDefinitions = append(in.AttributeDefinitions,
+				types.AttributeDefinition{AttributeName: aws.String(k), AttributeType: types.ScalarAttributeTypeS})
+		}
+	}
+	return in
+}
+
+func keySchema(key, sort string) []types.KeySchemaElement {
+	out := []types.KeySchemaElement{{AttributeName: aws.String(key), KeyType: types.KeyTypeHash}}
+	if sort != "" {
+		out = append(out, types.KeySchemaElement{AttributeName: aws.String(sort), KeyType: types.KeyTypeRange})
+	}
+	return out
 }
