@@ -37,7 +37,7 @@ test-db: db-up ## Run all tests, including the ones that need DynamoDB Local
 # Needs Chrome, and CHROMEWEBDRIVER set to the directory of chromedriver.
 test-browser: ## Build the dashboard and try it in a real browser
 	cd web && VITE_USE_MOCK=false VITE_API_URL=http://localhost:18787 npm run build
-	go test -count=1 -v ./internal/browsertest
+	VALET_TEST_BROWSER=1 go test -count=1 -v ./internal/browsertest
 
 contract: ## Record the dashboard's API calls, after a change in web/src/api
 	cd web && npm run -s contract

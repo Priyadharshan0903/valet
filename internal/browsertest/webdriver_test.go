@@ -201,12 +201,15 @@ func (p *page) describe() {
 	p.t.Logf("the page shows:\n%s", text)
 }
 
-// chromedriver returns the driver's path. The test is skipped without it.
+// chromedriver returns the driver's path. Only "make test-browser" gets that far.
 func chromedriver(t *testing.T) string {
 	t.Helper()
-	dir := os.Getenv("CHROMEWEBDRIVER") // set on GitHub's machines
+	if os.Getenv("VALET_TEST_BROWSER") == "" {
+		t.Skip("use make test-browser")
+	}
+	dir := os.Getenv("CHROMEWEBDRIVER") // GitHub's machines always set it
 	if dir == "" {
-		t.Skip("set CHROMEWEBDRIVER to the directory of chromedriver to run the browser test")
+		t.Fatal("set CHROMEWEBDRIVER to the directory of chromedriver")
 	}
 	return filepath.Join(dir, "chromedriver")
 }
