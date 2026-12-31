@@ -65,8 +65,10 @@ func testCRUD(t *testing.T, s SecretStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, sampleRecord("GITHUB_TOKEN")) {
-		t.Fatalf("Get returned %+v", got)
+	want := sampleRecord("GITHUB_TOKEN")
+	want.Revision = 1
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Get returned %+v, want %+v", got, want)
 	}
 
 	list, err := s.List(ctx)
@@ -107,6 +109,8 @@ func testEveryField(t *testing.T, s SecretStore) {
 		t.Fatal(err)
 	}
 
+	want.Revision = 1
+
 	got, err := s.Get(ctx, want.Name)
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +124,41 @@ func testEveryField(t *testing.T, s SecretStore) {
 	}
 	if !reflect.DeepEqual(list, []SecretMeta{want.Meta()}) {
 		t.Errorf("List returned %+v, want %+v", list, want.Meta())
+	}
+}
+
+func TestStorePutDetectsConflicts(t *testing.T) { testStores(t, testConflicts) }
+
+func testConflicts(t *testing.T, s SecretStore) {
+	ctx := context.Background()
+	if err := s.Put(ctx, sampleRecord("A")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, sampleRecord("A")); !errors.Is(err, ErrConflict) {
+		t.Errorf("creating a secret that exists: err = %v, want ErrConflict", err)
+	}
+
+	first, err := s.Get(ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first.clone()
+	if err := s.Put(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
+		t.Errorf("saving over a newer change: err = %v, want ErrConflict", err)
+	}
+
+	// A change that lands after a delete must not bring the secret back.
+	if second, err = s.Get(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
+		t.Errorf("saving a deleted secret: err = %v, want ErrConflict", err)
 	}
 }
 

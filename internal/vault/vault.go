@@ -14,6 +14,9 @@ var ErrNotFound = errors.New("vault: secret not found")
 // ErrDecrypt means a data key or ciphertext was tampered with or moved.
 var ErrDecrypt = errors.New("vault: decryption failed")
 
+// ErrConflict means the record changed since it was read.
+var ErrConflict = errors.New("vault: secret was changed by someone else, try again")
+
 // KeyProvider issues per-secret data keys. Decrypt with a different encCtx
 // must fail (S3). Callers must zero the returned plaintext.
 type KeyProvider interface {
@@ -22,6 +25,10 @@ type KeyProvider interface {
 }
 
 // SecretStore persists sealed secrets. Get and Delete return ErrNotFound.
+//
+// Put saves rec only if the stored record still has rec.Revision, and returns
+// ErrConflict otherwise. Revision 0 means the secret must not exist yet. So two
+// changes at the same moment cannot silently undo each other.
 type SecretStore interface {
 	Put(ctx context.Context, rec SecretRecord) error
 	Get(ctx context.Context, name string) (SecretRecord, error)
@@ -47,6 +54,7 @@ type Policy struct {
 
 type SecretRecord struct {
 	Name        string
+	Revision    int // goes up by one on every Put
 	Current     Sealed
 	Previous    *Sealed // kept for 24 hours after a rotation
 	Fingerprint string  // last 4 characters, for display
