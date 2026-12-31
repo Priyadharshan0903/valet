@@ -204,8 +204,10 @@ func (b *browser) do(method, path, body string) (int, []byte) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	r.Header.Set("Origin", b.origin)
-	r.Header.Set("X-CSRF-Token", b.csrf)
+	if b.origin != "" { // valetctl sends neither
+		r.Header.Set("Origin", b.origin)
+		r.Header.Set("X-CSRF-Token", b.csrf)
+	}
 	resp, err := b.http.Do(r)
 	if err != nil {
 		b.t.Fatal(err)

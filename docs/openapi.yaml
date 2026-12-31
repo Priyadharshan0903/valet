@@ -1,0 +1,877 @@
+openapi: 3.1.0
+
+# internal/server/openapi_test.go compares this file with the real routes and with
+# the JSON that Valet sends, so a change on one side only fails CI.
+
+info:
+  title: Valet
+  version: 0.1.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: |
+    Valet is a credential broker. Send a request with a placeholder such as
+    `{{secret:GITHUB_TOKEN}}`, and Valet puts the real key in, forwards the request
+    and scrubs the answer. No answer of this API ever holds a secret value.
+
+    There are three groups of endpoints:
+
+    - `/v1` is for registered clients, with an access token and a DPoP proof.
+    - `/admin` is for the owner's dashboard, with a session cookie. Operations that
+      list `passkey` under `security` also need a passkey check from the last 5
+      minutes.
+    - `/cli/admin` is for `valetctl`, with an AWS signature that API Gateway checks.
+      It serves the same operations as `/admin` for secrets, clients and the audit
+      log, without cookies and passkeys. They are not listed twice. It has no
+      approvals, because it cannot check a passkey.
+
+    Every error is an `application/problem+json` body (RFC 9457) with a stable `code`.
+
+servers:
+  - url: https://api.{domain}
+    variables:
+      domain:
+        default: example.com
+
+tags:
+  - name: client
+  - name: login
+  - name: owner
+  - name: valetctl
+
+paths:
+  /healthz:
+    get:
+      summary: Is Valet up?
+      security: []
+      responses:
+        "200":
+          description: It is.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+
+  /v1/token:
+    post:
+      tags: [client]
+      summary: Swap a signed client assertion for an access token
+      description: |
+        The assertion is a JWT (RFC 7523) signed with the client's Ed25519 key. `iss`
+        and `sub` are the client ID, `aud` is the URL of this endpoint, `exp` is at most
+        60 seconds away and `jti` is new. The DPoP proof must use the same key.
+      security:
+        - dpop: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TokenRequest"}
+      responses:
+        "200":
+          description: A token for 10 minutes. It works only with proofs from the same key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /v1/catalog:
+    get:
+      tags: [client]
+      summary: List the secrets that this client may use, without values
+      security:
+        - accessToken: []
+          dpop: []
+      responses:
+        "200":
+          description: One entry per secret.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/CatalogEntry"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /v1/proxy:
+    post:
+      tags: [client]
+      summary: Send one request through Valet
+      description: |
+        At least one placeholder is required. The body of the request may have 1 MB, the
+        answer 4 MB, and the whole call may take 25 seconds.
+      security:
+        - accessToken: []
+          dpop: []
+      parameters:
+        - name: Valet-Approval
+          in: header
+          description: The ID of an approval, when the owner has approved this exact request.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProxyRequest"}
+      responses:
+        "200":
+          description: The destination answered, with any status. Known keys are replaced by `[REDACTED:VALET]`.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProxyResponse"}
+        "202":
+          description: |
+            Nothing was sent. The request waits for the owner. Ask `status_url` until it
+            says `approved`, then send the same request again with `Valet-Approval`.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApprovalPending"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /v1/approvals/{id}:
+    get:
+      tags: [client]
+      summary: Has the owner decided?
+      description: Only the client that sent the request can see its approval. Others get 404.
+      security:
+        - accessToken: []
+          dpop: []
+      parameters:
+        - {$ref: "#/components/parameters/ID"}
+      responses:
+        "200":
+          description: The current status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApprovalStatus"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /auth/github/login:
+    get:
+      tags: [login]
+      summary: Start signing in
+      security: []
+      responses:
+        "302":
+          description: To GitHub, with a cookie for this attempt.
+
+  /auth/github/callback:
+    get:
+      tags: [login]
+      summary: Where GitHub sends the browser back to
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema: {type: string}
+        - name: state
+          in: query
+          schema: {type: string}
+      responses:
+        "302":
+          description: |
+            To the dashboard, signed in, or with `?login=` and a reason: `cancelled`,
+            `expired`, `not_allowed` or `failed`.
+
+  /auth/logout:
+    post:
+      tags: [login]
+      summary: Sign out
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: The session is gone.
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/session:
+    get:
+      tags: [login]
+      summary: Who is signed in, and the CSRF token for changes
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The owner.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Session"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/passkeys:
+    get:
+      tags: [login]
+      summary: List the owner's passkeys
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Names and dates.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Passkey"}
+        default: {$ref: "#/components/responses/Problem"}
+    post:
+      tags: [login]
+      summary: Finish adding a passkey
+      description: Every passkey but the first also needs a passkey check.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, credential]
+              properties:
+                name: {type: string, maxLength: 60}
+                credential: {type: object, description: "`toJSON()` of what `navigator.credentials.create()` returned"}
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NewPasskey"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/passkeys/options:
+    post:
+      tags: [login]
+      summary: Start adding a passkey
+      description: |
+        The first passkey needs the one-time code from `valetctl admin passkey-enroll`.
+        Every other one needs a passkey check.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: {type: string}
+      responses:
+        "200":
+          description: Options for `PublicKeyCredential.parseCreationOptionsFromJSON()`.
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/passkeys/check/options:
+    post:
+      tags: [login]
+      summary: Start a passkey check
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          description: Options for `PublicKeyCredential.parseRequestOptionsFromJSON()`.
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/passkeys/check:
+    post:
+      tags: [login]
+      summary: Finish a passkey check
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: {type: object, description: "`toJSON()` of what `navigator.credentials.get()` returned"}
+      responses:
+        "204":
+          description: This session may make sensitive changes for 5 minutes.
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/secrets:
+    get:
+      tags: [owner]
+      summary: List secrets, without values
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Every secret.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Secret"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/secrets/{name}:
+    parameters:
+      - {$ref: "#/components/parameters/Name"}
+    put:
+      tags: [owner]
+      summary: Create or rotate a secret
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: {type: string, writeOnly: true, description: At most 64 KB. It never comes back.}
+                policy: {$ref: "#/components/schemas/Policy", description: Required for a new secret. Without it, a rotation keeps the old policy.}
+      responses:
+        "200":
+          description: Rotated.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Secret"}
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Secret"}
+        default: {$ref: "#/components/responses/Problem"}
+    delete:
+      tags: [owner]
+      summary: Delete a secret for good
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+      responses:
+        "204":
+          description: Deleted.
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/secrets/{name}/policy:
+    parameters:
+      - {$ref: "#/components/parameters/Name"}
+    patch:
+      tags: [owner]
+      summary: Replace where a secret may be used
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Policy"}
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Secret"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/clients:
+    get:
+      tags: [owner]
+      summary: List clients
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Every client, the newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Client"}
+        default: {$ref: "#/components/responses/Problem"}
+    post:
+      tags: [owner]
+      summary: Register a client's public key
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, public_jwk, scope]
+              properties:
+                name: {type: string, pattern: "^[a-z0-9][a-z0-9-]{1,62}$"}
+                public_jwk: {$ref: "#/components/schemas/PublicJwk"}
+                scope: {$ref: "#/components/schemas/Scope"}
+      responses:
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Client"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/clients/{id}/scope:
+    parameters:
+      - {$ref: "#/components/parameters/ID"}
+    patch:
+      tags: [owner]
+      summary: Replace what a client may use
+      description: |
+        A wider scope needs a passkey check, a narrower one does not. An empty list of
+        routes means every route, so clearing the list counts as wider.
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Scope"}
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Client"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/clients/{id}/revoke:
+    parameters:
+      - {$ref: "#/components/parameters/ID"}
+    post:
+      tags: [owner]
+      summary: Cut a client off at once and for good
+      description: No passkey on purpose, so that it is always one click.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          description: Its next request is refused.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Client"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/approvals:
+    get:
+      tags: [owner]
+      summary: List requests that wait, and recent decisions
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Approval"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/approvals/{id}/approve:
+    parameters:
+      - {$ref: "#/components/parameters/ID"}
+    post:
+      tags: [owner]
+      summary: Let this exact request run once
+      security:
+        - session: []
+          csrf: []
+          passkey: []
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Approval"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/approvals/{id}/deny:
+    parameters:
+      - {$ref: "#/components/parameters/ID"}
+    post:
+      tags: [owner]
+      summary: Refuse a request
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          description: Denied.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Approval"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/audit:
+    get:
+      tags: [owner]
+      summary: Read the audit log
+      security:
+        - session: []
+      parameters:
+        - name: client_id
+          in: query
+          schema: {type: string}
+        - name: secret
+          in: query
+          schema: {type: string}
+        - name: decision
+          in: query
+          schema: {type: string, enum: [allowed, denied, pending_approval]}
+        - name: day
+          in: query
+          description: A calendar day in the time zone `tz`.
+          schema: {type: string, format: date}
+        - name: q
+          in: query
+          description: Text to look for in the host, path, secret names and decision.
+          schema: {type: string, maxLength: 200}
+        - {$ref: "#/components/parameters/TimeZone"}
+        - name: cursor
+          in: query
+          description: "`next_cursor` of the page before."
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      responses:
+        "200":
+          description: The newest first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditPage"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /admin/audit/summary:
+    get:
+      tags: [owner]
+      summary: Count the entries of the last 90 days
+      security:
+        - session: []
+      parameters:
+        - name: client_id
+          in: query
+          schema: {type: string}
+        - name: secret
+          in: query
+          schema: {type: string}
+        - {$ref: "#/components/parameters/TimeZone"}
+      responses:
+        "200":
+          description: Counts per day, and per hour of the week.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditSummary"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /cli/admin/passkeys/code:
+    post:
+      tags: [valetctl]
+      summary: Get the code for the first passkey
+      security:
+        - aws: []
+      responses:
+        "200":
+          description: It works once, for 10 minutes.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EnrollCode"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /cli/admin/passkeys:
+    delete:
+      tags: [valetctl]
+      summary: Remove every passkey, for an owner who has lost theirs
+      security:
+        - aws: []
+      responses:
+        "204":
+          description: Removed.
+        default: {$ref: "#/components/responses/Problem"}
+
+components:
+  securitySchemes:
+    accessToken:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: "`DPoP <access token>` from `/v1/token`"
+    dpop:
+      type: apiKey
+      in: header
+      name: DPoP
+      description: A new proof (RFC 9449) for every request, signed with the client's key
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-valet_session
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: "`csrf_token` from `/admin/session`. The `Origin` must be the dashboard's."
+    passkey:
+      type: apiKey
+      in: cookie
+      name: __Host-valet_session
+      description: The session must have passed `/admin/passkeys/check` in the last 5 minutes.
+    aws:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: AWS Signature Version 4 for `execute-api`
+
+  parameters:
+    Name:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, pattern: "^[A-Z][A-Z0-9_]{0,63}$"}
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+    TimeZone:
+      name: tz
+      in: query
+      description: Where days start, such as `Asia/Kolkata`.
+      schema: {type: string, default: UTC}
+
+  responses:
+    Problem:
+      description: Refused, or it went wrong.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+
+  schemas:
+    Health:
+      type: object
+      properties:
+        status: {const: ok}
+
+    Problem:
+      type: object
+      required: [status, code, title]
+      properties:
+        status: {type: integer}
+        code: {type: string, description: "Stable, such as `host_not_allowed`"}
+        title: {type: string}
+        detail: {type: string, description: Written for people. It never holds a secret value.}
+
+    TokenRequest:
+      type: object
+      required: [client_assertion]
+      properties:
+        client_assertion: {type: string}
+
+    TokenResponse:
+      type: object
+      properties:
+        access_token: {type: string}
+        token_type: {const: DPoP}
+        expires_in: {type: integer, description: Seconds}
+
+    CatalogEntry:
+      type: object
+      properties:
+        name: {type: string}
+        placeholder: {type: string, examples: ["{{secret:GITHUB_TOKEN}}"]}
+        allowed_hosts: {type: array, items: {type: string}}
+        allowed_routes: {type: array, items: {type: string}}
+        allowed_in: {type: array, items: {enum: [headers, query, body]}}
+        example: {type: string}
+
+    ProxyRequest:
+      type: object
+      required: [method, url]
+      properties:
+        method: {enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+        url: {type: string, description: "https on port 443, with a host name", maxLength: 8192}
+        headers: {type: object, additionalProperties: {type: string}}
+        body: {type: string}
+        body_encoding: {enum: [utf8, base64], default: utf8}
+
+    ProxyResponse:
+      type: object
+      properties:
+        status: {type: integer}
+        headers: {type: object, additionalProperties: {type: array, items: {type: string}}}
+        body: {type: string}
+        body_encoding: {enum: [utf8, base64]}
+        request_id: {type: string, description: The entry in the audit log}
+
+    ApprovalPending:
+      type: object
+      properties:
+        approval_id: {type: string}
+        status_url: {type: string}
+        expires_at: {type: string, format: date-time}
+
+    ApprovalStatus:
+      type: object
+      properties:
+        status: {enum: [pending, approved, denied, used, expired]}
+
+    Session:
+      type: object
+      properties:
+        github_login: {type: string}
+        github_id: {type: integer}
+        csrf_token: {type: string}
+
+    Passkey:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time}
+
+    NewPasskey:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    EnrollCode:
+      type: object
+      properties:
+        code: {type: string}
+        expires_at: {type: string, format: date-time}
+        url: {type: string, description: Address of the dashboard}
+
+    Policy:
+      type: object
+      required: [allowed_hosts]
+      properties:
+        allowed_hosts: {type: array, minItems: 1, items: {type: string}, description: Exact host names}
+        allowed_routes: {type: array, items: {type: string}, description: "Such as `GET /user/repos`. Empty means every route on the allowed hosts."}
+        allowed_in: {type: array, items: {enum: [headers, query, body]}, default: [headers]}
+        approval_routes: {type: array, items: {type: string}, description: Routes that wait for the owner}
+
+    Secret:
+      type: object
+      properties:
+        name: {type: string}
+        fingerprint: {type: string, description: "The last 4 characters, or nothing for a value under 12 characters"}
+        version: {type: integer}
+        policy: {$ref: "#/components/schemas/Policy"}
+        created_at: {type: string, format: date-time}
+        rotated_at: {type: [string, "null"], format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time}
+
+    PublicJwk:
+      type: object
+      required: [kty, crv, x]
+      properties:
+        kty: {const: OKP}
+        crv: {const: Ed25519}
+        x: {type: string}
+
+    Scope:
+      type: object
+      properties:
+        secrets: {type: array, items: {type: string}}
+        routes: {type: array, items: {type: string}, description: Empty means no extra limit.}
+        rate_limit_per_min: {type: integer, minimum: 1, maximum: 6000, default: 60}
+
+    Client:
+      type: object
+      properties:
+        client_id: {type: string}
+        name: {type: string}
+        jkt: {type: string, description: Thumbprint of the public key (RFC 7638)}
+        scope: {$ref: "#/components/schemas/Scope"}
+        status: {enum: [active, disabled]}
+        token_version: {type: integer}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: [string, "null"], format: date-time}
+
+    Approval:
+      type: object
+      properties:
+        approval_id: {type: string}
+        client_id: {type: string}
+        client_name: {type: string}
+        secret_names: {type: array, items: {type: string}}
+        method: {type: string}
+        host: {type: string}
+        path: {type: string}
+        query: {type: string}
+        headers: {type: string, description: "One `Name: value` per line. Empty once decided."}
+        headers_cut: {type: boolean}
+        body: {type: string, description: The first 2 KB. Empty once decided.}
+        body_size: {type: integer, description: Size of the whole body in bytes}
+        body_cut: {type: boolean}
+        status: {enum: [pending, approved, denied, used, expired]}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+
+    AuditPage:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/AuditEntry"}}
+        next_cursor: {type: [string, "null"]}
+        total: {type: integer}
+
+    AuditEntry:
+      type: object
+      properties:
+        id: {type: string}
+        ts: {type: string, format: date-time}
+        client_id: {type: string}
+        client_name: {type: string}
+        secret_names: {type: array, items: {type: string}}
+        method: {type: string}
+        host: {type: string}
+        path: {type: string, description: Without the query string}
+        decision: {type: string, description: "`allowed`, `pending_approval` or `denied:<code>`"}
+        upstream_status: {type: [integer, "null"]}
+        latency_ms: {type: integer}
+        source_ip: {type: string}
+
+    AuditSummary:
+      type: object
+      properties:
+        total: {type: integer}
+        allowed: {type: integer}
+        denied: {type: integer}
+        pending: {type: integer}
+        days: {type: array, items: {$ref: "#/components/schemas/DayCount"}}
+        hours: {type: array, items: {$ref: "#/components/schemas/HourCount"}}
+
+    DayCount:
+      type: object
+      properties:
+        day: {type: string, format: date}
+        total: {type: integer}
+        denied: {type: integer}
+
+    HourCount:
+      type: object
+      properties:
+        weekday: {type: integer, description: 0 is Monday}
+        hour: {type: integer}
+        total: {type: integer}
+        denied: {type: integer}
