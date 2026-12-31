@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/Priyadharshan0903/valet/internal/valeturl"
 )
@@ -46,7 +48,22 @@ type Config struct {
 	DynamoDBEndpoint string // DynamoDB Local; empty in prod
 	KeyProvider      KeyProviderKind
 	KMSKeyID         string
+	Login            *Login // nil turns the dashboard's API off
 	LocalMasterKey   []byte // nil: ephemeral key per process; zeroed once the provider is built
+}
+
+// CallbackPath is where GitHub sends the browser back to.
+const CallbackPath = "/auth/github/callback"
+
+// Login holds what the dashboard needs. It comes with VALET_DASHBOARD_URL.
+type Login struct {
+	Dashboard         *url.URL // such as https://app.example.com
+	Callback          *url.URL // CallbackPath, on the address that the browser uses
+	Domain            string   // what the dashboard and the API share, such as example.com
+	GitHubClientID    string
+	GitHubOwnerID     int64
+	ClientSecret      string // dev only
+	ClientSecretParam string // name of an SSM parameter
 }
 
 // Load reads Config from the environment. VALET_ENV is required.
@@ -128,7 +145,63 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if err := c.loadPublicURL(get); err != nil {
 		return Config{}, err
 	}
+	if err := c.loadLogin(get); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+// loadLogin needs all of its settings or none. The dashboard and the API must
+// share a domain, because browsers do not send a SameSite=Strict cookie anywhere
+// else.
+func (c *Config) loadLogin(get func(string) string) error {
+	raw := get("VALET_DASHBOARD_URL")
+	if raw == "" {
+		if get("VALET_GITHUB_CLIENT_ID") != "" || get("VALET_GITHUB_OWNER_ID") != "" {
+			return errors.New("VALET_DASHBOARD_URL is required with the VALET_GITHUB settings")
+		}
+		return nil
+	}
+	dashboard, err := valeturl.Parse(raw)
+	if err != nil {
+		return errors.New("VALET_DASHBOARD_URL must look like https://app.example.com, with no path")
+	}
+	l := &Login{
+		Dashboard: dashboard, GitHubClientID: get("VALET_GITHUB_CLIENT_ID"),
+		ClientSecret: get("VALET_GITHUB_CLIENT_SECRET"), ClientSecretParam: get("VALET_GITHUB_CLIENT_SECRET_PARAM"),
+	}
+	callback := *c.PublicURL
+	if c.Env == EnvDev {
+		// Cookies and passkeys need a name, not an IP, and the same one on both
+		// sides. So the browser must reach Valet as localhost too.
+		if dashboard.Hostname() != "localhost" {
+			return errors.New("VALET_DASHBOARD_URL must be on localhost in dev, such as http://localhost:5173")
+		}
+		l.Domain = "localhost"
+		callback.Host = "localhost:" + callback.Port()
+	} else {
+		_, l.Domain, _ = strings.Cut(callback.Hostname(), ".")
+		if dashboard.Scheme != "https" || dashboard.Port() != "" || !strings.Contains(l.Domain, ".") || !strings.HasSuffix(dashboard.Hostname(), "."+l.Domain) {
+			return errors.New("VALET_DASHBOARD_URL must use https and share the domain of VALET_PUBLIC_URL, such as https://app.example.com with https://api.example.com")
+		}
+	}
+	callback.Path = CallbackPath
+	l.Callback = &callback
+
+	if l.GitHubClientID == "" {
+		return errors.New("VALET_GITHUB_CLIENT_ID is required with VALET_DASHBOARD_URL")
+	}
+	if l.GitHubOwnerID, err = strconv.ParseInt(get("VALET_GITHUB_OWNER_ID"), 10, 64); err != nil || l.GitHubOwnerID <= 0 {
+		return errors.New("VALET_GITHUB_OWNER_ID must be your numeric GitHub user ID, not your user name")
+	}
+	if (l.ClientSecret == "") == (l.ClientSecretParam == "") {
+		return errors.New("set one of VALET_GITHUB_CLIENT_SECRET and VALET_GITHUB_CLIENT_SECRET_PARAM")
+	}
+	if l.ClientSecret != "" && c.Env != EnvDev {
+		return fmt.Errorf("VALET_GITHUB_CLIENT_SECRET is dev only and is refused when VALET_ENV=%s: use VALET_GITHUB_CLIENT_SECRET_PARAM", c.Env)
+	}
+	c.Login = l
+	return nil
 }
 
 // loadPublicURL reads the address that tokens are bound to. It must come from the
