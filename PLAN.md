@@ -263,8 +263,8 @@ Known limits, to state in the README: tools that ignore proxy or CA variables wi
 - P2. Placeholders in a location not in the secret's `allowed_in` -> reject (`placeholder_location_denied`).
 - P3. Secret must be in the client's scope -> else `secret_not_permitted`.
 - P4. Target host must exactly equal one of the secret's `allowed_hosts`.
-- P5. If the secret's `allowed_routes` is non-empty, method + path must match one of them; if it is **empty, every route on the allowed hosts is permitted** (owner decision, so people are not forced to enumerate whole APIs). The same rule applies to a client's `routes`: empty means no extra restriction. The host lock (P4) still always applies. Path is normalised first (no `..`, no `//`, no encoded slashes) and matching is case-sensitive. Test both the empty and non-empty cases.
-- P6. Client may not set hop-by-hop or routing headers: `Host`, `Connection`, `Proxy-*`, `X-Forwarded-*`, `Forwarded`, `Transfer-Encoding`, `Te`, `Upgrade`.
+- P5. If the secret's `allowed_routes` is non-empty, method + path must match one of them; if it is **empty, every route on the allowed hosts is permitted** (owner decision, so people are not forced to enumerate whole APIs). The same rule applies to a client's `routes`: empty means no extra restriction. The host lock (P4) still always applies. The path must already be normal (no `..` segment, no `//`, no encoded slashes or dots) and matching is case-sensitive. `approval_routes` match more loosely, ignoring case and a trailing slash, because a missed approval rule would let a risky call through. Test both the empty and non-empty cases.
+- P6. Client may not set hop-by-hop or routing headers: `Host`, `Connection`, `Proxy-*`, `X-Forwarded-*`, `Forwarded`, `Transfer-Encoding`, `Te`, `Upgrade`. Headers that make some servers run another method or path than the one P5 checked are refused too: `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`, `X-Original-URL`, `X-Rewrite-URL`.
 - P7. A `/v1/proxy` request with no placeholder is rejected (`no_placeholder`), so Valet is never an open relay.
 - P8. Secret names starting with `VALET_` are reserved and refused by the admin API.
 
@@ -393,9 +393,9 @@ Issue 1b, admin API and CLI:
 Concept: strict parsing and deny-by-default policy.
 
 Issue 2a, rules:
-- [ ] `placeholder` package with fuzz test (`go test -fuzz`)
-- [ ] `policy` package: P1 to P7, route matcher with `*` segments
-- [ ] Table tests for every P rule
+- [x] `placeholder` package with fuzz test (`go test -fuzz`)
+- [x] `policy` package: P1 to P7, route matcher with `*` segments
+- [x] Table tests for every P rule
 
 Issue 2b, proxy:
 - [ ] `POST /v1/proxy` with a temporary dev-only static client (removed in phase 5)
