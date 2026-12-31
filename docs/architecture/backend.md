@@ -91,7 +91,7 @@ flowchart TB
   end
 
   subgraph doit["Do it safely"]
-    ssrf["SSRF guard<br/>internal/ssrf"]:::planned
+    ssrf["SSRF guard<br/>internal/ssrf"]
     decrypt["Decrypt secret<br/>internal/vault"]
     forward["Inject, forward, redact<br/>internal/proxy"]
   end
@@ -118,6 +118,13 @@ could return is replaced: plain, URL-encoded, JSON-escaped, hex, and base64 at
 any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
 are replaced as well (R2). A compressed response is refused, because it cannot
 be scanned (R3).
+
+`internal/ssrf` is the only way out. It resolves the name itself, refuses the
+host if any address is not public, and connects to the address it checked, so a
+DNS answer that changes in between has no effect. `proxy.New` accepts only this
+transport, and no setting switches it off. The URL is checked while the request
+is parsed. The addresses can only be checked at connect time, which is after the
+key was decrypted, but still before anything is sent.
 
 ## Secret storage
 
