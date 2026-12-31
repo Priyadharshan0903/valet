@@ -18,6 +18,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 
+	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -69,7 +70,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	a := &app{cfg: cfg, log: logger, keys: keys, store: store}
+	a := &app{cfg: cfg, log: logger, keys: keys, store: store, auth: newAuthenticator(cfg, logger), transport: newTransport()}
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
@@ -95,6 +96,26 @@ func newKeyProvider(ctx context.Context, cfg config.Config, logger *slog.Logger)
 		return vault.NewKMSKeyProvider(kms.NewFromConfig(awsCfg), cfg.KMSKeyID)
 	default:
 		return nil, fmt.Errorf("unknown key provider %q", cfg.KeyProvider)
+	}
+}
+
+// newAuthenticator refuses every client unless the temporary dev client is on.
+func newAuthenticator(cfg config.Config, logger *slog.Logger) auth.Authenticator {
+	if cfg.DevClientToken == "" {
+		return auth.DenyAll{}
+	}
+	logger.Warn("the dev client is on: its token may use every secret")
+	return auth.NewDevClient(cfg.DevClientToken)
+}
+
+// newTransport has no SSRF guard yet, which is one more reason why Valet only
+// listens on loopback. Phase 3 replaces it.
+func newTransport() http.RoundTripper {
+	return &http.Transport{
+		Proxy:                 nil, // F5: never use HTTPS_PROXY from the environment
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		ForceAttemptHTTP2:     true,
 	}
 }
 

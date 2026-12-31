@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -27,7 +28,7 @@ func testApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore()}
+	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore(), auth: auth.DenyAll{}, transport: newTransport()}
 }
 
 func TestRoutes(t *testing.T) {
@@ -42,6 +43,7 @@ func TestRoutes(t *testing.T) {
 		{http.MethodHead, "/healthz", http.StatusOK, ""},
 		{http.MethodPost, "/healthz", http.StatusMethodNotAllowed, ""},
 		{http.MethodGet, "/nope", http.StatusNotFound, ""},
+		{http.MethodPost, "/v1/proxy", http.StatusUnauthorized, ""}, // no dev client: nobody gets in
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
