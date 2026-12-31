@@ -53,7 +53,7 @@ var htmlEscapes = strings.NewReplacer("&", `\u0026`, "<", `\u003c`, ">", `\u003e
 
 func forms(v []byte) [][]byte {
 	s := string(v)
-	out := [][]byte{v}
+	out := [][]byte{[]byte(s)} // a copy, because the caller zeroes v before the response is here
 	add := func(form string) {
 		if form != s && !slices.ContainsFunc(out, func(f []byte) bool { return string(f) == form }) {
 			out = append(out, []byte(form))
