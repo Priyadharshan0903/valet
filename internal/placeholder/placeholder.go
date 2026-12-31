@@ -139,7 +139,7 @@ func checkPlaces(r Request) error {
 		return &PlaceError{Place: "URL fragment"}
 	}
 	for k := range r.Headers {
-		if plain.MatchString(k) {
+		if encoded.MatchString(k) {
 			return &PlaceError{Place: "header name"}
 		}
 	}

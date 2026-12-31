@@ -77,6 +77,7 @@ func TestFindRefusesForbiddenPlaces(t *testing.T) {
 		{"encoded path", Request{URL: "https://x.com/" + enc + "?q=1"}, "path"},
 		{"fragment", Request{URL: "https://x.com/#{{secret:A}}"}, "URL fragment"},
 		{"header name", Request{Headers: map[string]string{"X-{{secret:A}}": "1"}}, "header name"},
+		{"encoded header name", Request{Headers: map[string]string{"X-" + enc: "1"}}, "header name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
