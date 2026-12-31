@@ -22,12 +22,15 @@ type adminClient struct {
 	http *http.Client
 }
 
-func (c *cli) admin() (*adminClient, error) {
-	raw := c.getenv("VALET_URL")
-	if raw == "" {
-		raw = defaultURL
+func (c *cli) url() string {
+	if u := c.getenv("VALET_URL"); u != "" {
+		return u
 	}
-	base, err := valeturl.Parse(raw)
+	return defaultURL
+}
+
+func (c *cli) admin() (*adminClient, error) {
+	base, err := valeturl.Parse(c.url())
 	if err != nil {
 		return nil, fmt.Errorf("VALET_URL: %w", err)
 	}
