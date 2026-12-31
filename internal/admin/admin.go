@@ -1,7 +1,7 @@
-// Package admin holds the owner's API: secrets, clients and the audit log for now,
-// approvals later. The same handlers serve valetctl under /cli/admin and, from
-// phase 8, the dashboard under /admin. The caller of Handler must put the right
-// login check in front of it.
+// Package admin holds the owner's API: secrets, clients and the audit log for
+// now, approvals later. The same handlers serve valetctl under /cli/admin and the
+// dashboard under /admin. The caller of Handler must put the right login check in
+// front of it.
 package admin
 
 import (
@@ -27,16 +27,38 @@ func New(log *slog.Logger, secrets *vault.Secrets, clients *clients.Registry, au
 	return &API{log: log, secrets: secrets, clients: clients, audit: audit}
 }
 
-// Handler serves paths such as /secrets. Mount it with http.StripPrefix.
-func (a *API) Handler() http.Handler {
+// StepUp returns nil if the caller may make a change that needs a passkey.
+type StepUp func(*http.Request) error
+
+// NoStepUp is for valetctl, whose caller has already proved to be the owner: with
+// an AWS identity, or by being on the same machine.
+func NoStepUp(*http.Request) error { return nil }
+
+// NoPasskeyYet refuses every such change. Phase 8b adds passkeys.
+func NoPasskeyYet(*http.Request) error {
+	return problem.New(http.StatusForbidden, "passkey_required", "This change needs a passkey, which the dashboard cannot ask for yet. Use valetctl.")
+}
+
+// Handler serves paths such as /secrets. Mount it with http.StripPrefix. stepUp
+// runs before the routes marked [passkey] in PLAN.md section 6.2 do anything.
+func (a *API) Handler(stepUp StepUp) http.Handler {
+	passkey := func(h handler) http.Handler {
+		return a.handle(func(w http.ResponseWriter, r *http.Request) error {
+			if err := stepUp(r); err != nil {
+				return err
+			}
+			return h(w, r)
+		})
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /secrets", a.handle(a.listSecrets))
-	mux.Handle("PUT /secrets/{name}", a.handle(a.putSecret))
-	mux.Handle("PATCH /secrets/{name}/policy", a.handle(a.setPolicy))
-	mux.Handle("DELETE /secrets/{name}", a.handle(a.deleteSecret))
+	mux.Handle("PUT /secrets/{name}", passkey(a.putSecret))
+	mux.Handle("PATCH /secrets/{name}/policy", passkey(a.setPolicy))
+	mux.Handle("DELETE /secrets/{name}", passkey(a.deleteSecret))
 	mux.Handle("GET /clients", a.handle(a.listClients))
-	mux.Handle("POST /clients", a.handle(a.createClient))
-	mux.Handle("PATCH /clients/{id}/scope", a.handle(a.setClientScope))
+	mux.Handle("POST /clients", passkey(a.createClient))
+	mux.Handle("PATCH /clients/{id}/scope", passkey(a.setClientScope))
+	// No passkey on purpose: cutting a client off must be one click.
 	mux.Handle("POST /clients/{id}/revoke", a.handle(a.revokeClient))
 	mux.Handle("GET /audit", a.handle(a.listAudit))
 	mux.Handle("GET /audit/summary", a.handle(a.auditSummary))
@@ -46,9 +68,11 @@ func (a *API) Handler() http.Handler {
 	return mux
 }
 
+type handler func(http.ResponseWriter, *http.Request) error
+
 // handle lets handlers return their error, so none can forget to stop after
 // writing one.
-func (a *API) handle(h func(http.ResponseWriter, *http.Request) error) http.Handler {
+func (a *API) handle(h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
 			problem.WriteError(w, a.log, err)
