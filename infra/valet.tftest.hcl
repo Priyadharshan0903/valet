@@ -53,3 +53,31 @@ run "a_url_is_not_a_domain" {
   }
   expect_failures = [var.domain]
 }
+
+run "the_dashboard_is_off_by_default" {
+  command = plan
+  assert {
+    condition     = !contains(keys(aws_lambda_function.valet.environment[0].variables), "VALET_DASHBOARD_URL")
+    error_message = "no login settings without a GitHub app"
+  }
+}
+
+run "the_dashboard_needs_an_owner" {
+  command = plan
+  variables {
+    github_client_id = "client"
+  }
+  expect_failures = [var.github_owner_id]
+}
+
+run "the_dashboard_can_be_turned_on" {
+  command = plan
+  variables {
+    github_client_id = "client"
+    github_owner_id  = 4242
+  }
+  assert {
+    condition     = aws_lambda_function.valet.environment[0].variables.VALET_GITHUB_OWNER_ID == "4242"
+    error_message = "the owner must reach Valet"
+  }
+}
