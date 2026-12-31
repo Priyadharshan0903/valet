@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -254,5 +255,65 @@ func TestFromLookup(t *testing.T) {
 				tt.check(t, c)
 			}
 		})
+	}
+}
+
+func TestLogin(t *testing.T) {
+	prod := map[string]string{
+		"VALET_ENV": "prod", "VALET_KMS_KEY_ID": "alias/valet", "VALET_PUBLIC_URL": "https://api.example.com",
+		"VALET_DASHBOARD_URL": "https://app.example.com", "VALET_GITHUB_CLIENT_ID": "client", "VALET_GITHUB_OWNER_ID": "4242",
+		"VALET_GITHUB_CLIENT_SECRET_PARAM": "/valet/github-client-secret",
+	}
+	dev := map[string]string{
+		"VALET_ENV": "dev", "VALET_LOCAL": "1", "VALET_KEY_PROVIDER": "local",
+		"VALET_DASHBOARD_URL": "http://localhost:5173", "VALET_GITHUB_CLIENT_ID": "client", "VALET_GITHUB_OWNER_ID": "4242",
+		"VALET_GITHUB_CLIENT_SECRET": "SECRETVALUE",
+	}
+	for _, tt := range []struct {
+		env              map[string]string
+		callback, domain string
+	}{
+		{prod, "https://api.example.com/auth/github/callback", "example.com"},
+		{dev, "http://localhost:8787/auth/github/callback", "localhost"},
+	} {
+		c, err := FromLookup(lookupFrom(tt.env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Login.Callback.String() != tt.callback || c.Login.Callback.Path != CallbackPath || c.Login.Domain != tt.domain || c.Login.GitHubOwnerID != 4242 {
+			t.Errorf("Login = %+v", c.Login)
+		}
+	}
+
+	for _, tt := range []struct {
+		name       string
+		base       map[string]string
+		key, value string
+		wantErr    string
+	}{
+		{"a user name as the owner", prod, "VALET_GITHUB_OWNER_ID", "someone", "numeric"},
+		{"no owner", prod, "VALET_GITHUB_OWNER_ID", "", "numeric"},
+		{"no client ID", prod, "VALET_GITHUB_CLIENT_ID", "", "VALET_GITHUB_CLIENT_ID is required"},
+		{"no secret", prod, "VALET_GITHUB_CLIENT_SECRET_PARAM", "", "set one of"},
+		{"both secrets", prod, "VALET_GITHUB_CLIENT_SECRET", "SECRETVALUE", "set one of"},
+		{"no dashboard", prod, "VALET_DASHBOARD_URL", "", "VALET_DASHBOARD_URL is required"},
+		{"a dashboard on another domain", prod, "VALET_DASHBOARD_URL", "https://owner.github.io", "share the domain"},
+		{"a dashboard on a look-alike", prod, "VALET_DASHBOARD_URL", "https://appexample.com", "share the domain"},
+		{"a dashboard on http", prod, "VALET_DASHBOARD_URL", "http://app.example.com", "must look like"},
+		{"a dashboard with a path", prod, "VALET_DASHBOARD_URL", "https://app.example.com/valet", "must look like"},
+		{"an API without a subdomain", prod, "VALET_PUBLIC_URL", "https://example.com", "share the domain"},
+		{"an IP in dev", dev, "VALET_DASHBOARD_URL", "http://127.0.0.1:5173", "localhost"},
+	} {
+		env := maps.Clone(tt.base)
+		env[tt.key] = tt.value
+		if _, err := FromLookup(lookupFrom(env)); err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "SECRETVALUE") {
+			t.Errorf("%s: err = %v, want it to contain %q", tt.name, err, tt.wantErr)
+		}
+	}
+	env := maps.Clone(prod)
+	delete(env, "VALET_GITHUB_CLIENT_SECRET_PARAM")
+	env["VALET_GITHUB_CLIENT_SECRET"] = "SECRETVALUE"
+	if _, err := FromLookup(lookupFrom(env)); err == nil || !strings.Contains(err.Error(), "dev only") || strings.Contains(err.Error(), "SECRETVALUE") {
+		t.Errorf("a secret in the environment in prod: err = %v", err)
 	}
 }
