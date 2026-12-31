@@ -37,7 +37,7 @@ func TestRoutes(t *testing.T) {
 		{http.MethodPost, "/healthz", http.StatusMethodNotAllowed, ""},
 		{http.MethodGet, "/nope", http.StatusNotFound, ""},
 		{http.MethodGet, "/v1/catalog", http.StatusUnauthorized, ""},
-		{http.MethodPost, "/v1/proxy", http.StatusUnauthorized, ""}, // no dev client: nobody gets in
+		{http.MethodPost, "/v1/proxy", http.StatusUnauthorized, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
