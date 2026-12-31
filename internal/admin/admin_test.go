@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -21,6 +22,7 @@ type harness struct {
 	h    http.Handler
 	logs *bytes.Buffer
 	seen *bytes.Buffer // every response header and body
+	log  *audit.Log
 }
 
 func newHarness(t *testing.T) *harness {
@@ -29,10 +31,10 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &harness{logs: new(bytes.Buffer), seen: new(bytes.Buffer)}
+	x := &harness{logs: new(bytes.Buffer), seen: new(bytes.Buffer), log: audit.New(nil, audit.Table, time.Now)}
 	log := slog.New(slog.NewJSONHandler(x.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	x.h = New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
-		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now)).Handler()
+		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now), x.log).Handler()
 	return x
 }
 

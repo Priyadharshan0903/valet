@@ -88,7 +88,7 @@ func (s *Server) Handler() http.Handler {
 	// /cli/admin has no login of its own yet. In AWS, API Gateway will check IAM
 	// (phase 7), so until then it exists only on a dev machine.
 	if s.cfg.Env == config.EnvDev && s.cfg.Local {
-		api := admin.New(s.log, s.Secrets, s.Clients)
+		api := admin.New(s.log, s.Secrets, s.Clients, s.Audit)
 		mux.Handle("/cli/admin/", admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
 	}
 
