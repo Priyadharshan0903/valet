@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/admin"
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -24,6 +25,9 @@ type fixture struct {
 	url  string
 	logs bytes.Buffer
 	all  bytes.Buffer // everything any command printed
+
+	clients *clients.Registry
+	audit   *audit.Log
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -32,10 +36,13 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t}
+	f := &fixture{
+		t:       t,
+		clients: clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now),
+		audit:   audit.New(nil, audit.Table, time.Now),
+	}
 	log := slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	api := admin.New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
-		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now))
+	api := admin.New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now), f.clients, f.audit)
 	srv := httptest.NewServer(admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
