@@ -40,6 +40,19 @@ jobs:
             exit 1
           fi
       - run: npm ci
+      # Live mode without the address of the API would publish a broken site.
+      - name: Check the settings for live mode
+        if: vars.VITE_USE_MOCK == 'false'
+        run: |
+          if [[ ! "$VITE_API_URL" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo "::error::Set the repository variable VITE_API_URL to https://api.<your domain>, without a slash at the end."
+            exit 1
+          fi
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+      # A Go test checks contract.json against the API, so it must be up to date.
+      - name: Check that contract.json is up to date
+        run: npm run -s contract && git diff --exit-code contract.json
       - run: npm run build
         env:
           # Repository variables (Settings > Secrets and variables > Actions > Variables).

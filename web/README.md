@@ -41,8 +41,17 @@ because hot reload needs inline scripts. Check CSP-sensitive changes with
    VITE_USE_MOCK=false VITE_API_URL=http://localhost:8787 npm run dev
    ```
 
+   The first change asks for a code. Get it with `go run ./cmd/valetctl admin passkey-enroll`.
+
 Open `http://localhost:5173`. Both addresses must say `localhost`, because the
 browser does not send the session cookie from `localhost` to `127.0.0.1`.
+
+## Change what the dashboard asks for
+
+`src/api/types.ts` is what the dashboard expects, and `src/api/http.ts` makes the
+calls. After a change, add an example to `src/api/contract.ts` and run
+`npm run contract`. That writes `contract.json`, and `go test ./internal/server`
+checks it against the real API. CI fails if you forget either step.
 
 Layout: `src/api` (types, mock adapter, HTTP adapter), `src/pages` (one per
 screen), `src/components` (kit, shell, toast, passkey step-up), `src/lib`.
