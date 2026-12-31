@@ -48,6 +48,8 @@ type Config struct {
 	DynamoDBEndpoint string // DynamoDB Local; empty in prod
 	KeyProvider      KeyProviderKind
 	KMSKeyID         string
+	NtfyURL          string // topic for approval alerts, dev only
+	NtfyURLParam     string // name of an SSM parameter with the topic
 	Login            *Login // nil turns the dashboard's API off
 	LocalMasterKey   []byte // nil: ephemeral key per process; zeroed once the provider is built
 }
@@ -160,6 +162,9 @@ func (c *Config) loadLogin(get func(string) string) error {
 		if get("VALET_GITHUB_CLIENT_ID") != "" || get("VALET_GITHUB_OWNER_ID") != "" {
 			return errors.New("VALET_DASHBOARD_URL is required with the VALET_GITHUB settings")
 		}
+		if get("VALET_NTFY_URL") != "" || get("VALET_NTFY_URL_PARAM") != "" {
+			return errors.New("VALET_DASHBOARD_URL is required with VALET_NTFY_URL, because you approve requests in the dashboard")
+		}
 		return nil
 	}
 	dashboard, err := valeturl.Parse(raw)
@@ -201,6 +206,23 @@ func (c *Config) loadLogin(get func(string) string) error {
 		return fmt.Errorf("VALET_GITHUB_CLIENT_SECRET is dev only and is refused when VALET_ENV=%s: use VALET_GITHUB_CLIENT_SECRET_PARAM", c.Env)
 	}
 	c.Login = l
+	return c.loadNtfy(get)
+}
+
+// loadNtfy reads where approval alerts go. The topic works like a password, so in
+// prod it comes from Parameter Store.
+func (c *Config) loadNtfy(get func(string) string) error {
+	c.NtfyURL, c.NtfyURLParam = get("VALET_NTFY_URL"), get("VALET_NTFY_URL_PARAM")
+	switch {
+	case c.NtfyURL != "" && c.NtfyURLParam != "":
+		return errors.New("set only one of VALET_NTFY_URL and VALET_NTFY_URL_PARAM")
+	case c.NtfyURL != "" && c.Env != EnvDev:
+		return fmt.Errorf("VALET_NTFY_URL is dev only and is refused when VALET_ENV=%s: use VALET_NTFY_URL_PARAM", c.Env)
+	case c.NtfyURL != "":
+		if u, err := url.Parse(c.NtfyURL); err != nil || u.Scheme != "https" || u.Host == "" || len(u.Path) < 2 {
+			return errors.New("VALET_NTFY_URL must look like https://ntfy.sh/<topic>")
+		}
+	}
 	return nil
 }
 

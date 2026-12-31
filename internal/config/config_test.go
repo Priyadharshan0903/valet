@@ -302,6 +302,9 @@ func TestLogin(t *testing.T) {
 		{"a dashboard on http", prod, "VALET_DASHBOARD_URL", "http://app.example.com", "must look like"},
 		{"a dashboard with a path", prod, "VALET_DASHBOARD_URL", "https://app.example.com/valet", "must look like"},
 		{"an API without a subdomain", prod, "VALET_PUBLIC_URL", "https://example.com", "share the domain"},
+		{"a topic in the environment in prod", prod, "VALET_NTFY_URL", "https://ntfy.sh/SECRETVALUE", "dev only"},
+		{"a topic without https", dev, "VALET_NTFY_URL", "http://ntfy.sh/SECRETVALUE", "must look like"},
+		{"no topic", dev, "VALET_NTFY_URL", "https://ntfy.sh/", "must look like"},
 		{"an IP in dev", dev, "VALET_DASHBOARD_URL", "http://127.0.0.1:5173", "localhost"},
 	} {
 		env := maps.Clone(tt.base)
