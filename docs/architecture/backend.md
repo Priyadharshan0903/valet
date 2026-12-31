@@ -117,7 +117,7 @@ flowchart TB
 
   subgraph who["Who is asking: internal/auth"]
     jwt["Verify access token"]
-    dpop["Check DPoP proof"]:::planned
+    dpop["Check DPoP proof"]
     revoke["Check revocation"]
     rate["Rate limit"]:::planned
   end
@@ -137,16 +137,12 @@ flowchart TB
   audit["Audit<br/>internal/audit"]:::planned
   dest(["Destination API"])
 
-  req --> jwt --> dpop --> revoke --> rate
+  req --> jwt --> revoke --> dpop --> rate
   rate --> parse --> policy --> approval
   approval --> ssrf --> decrypt --> forward
   forward <--> dest
   forward --> audit
 ```
-
-Nothing checks yet that the caller of `/v1` holds the client's private key, so
-access tokens count only when `VALET_ENV=dev`. DPoP closes that gap in phase 5b.
-Until then, `valetctl run` uses a temporary dev client.
 
 Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
 The admin API holds a `vault.Secrets`, which has no method that returns a value
@@ -187,6 +183,20 @@ sequenceDiagram
 An access token names the client (`sub`), its key (`cnf.jkt`) and its
 `token_version` (`tv`). Valet reads the client again on every request, so a
 revoked client is cut off on its very next call.
+
+A token alone gets a `401`. Every request, `/v1/token` included, also carries a
+DPoP proof (RFC 9449): a small JWT that the client signs for that one request.
+
+| Claim | Must be |
+|---|---|
+| `jwk` header | The key the token is bound to |
+| `htm`, `htu` | The method, and `VALET_PUBLIC_URL` plus the path. The `Host` header is never used, because the caller controls it |
+| `ath` | The hash of the access token |
+| `iat` | Within 60 s |
+| `jti` | New. It is stored for 5 minutes with a conditional put, so of two copies exactly one gets through |
+
+The `jti` is stored last, after every other check, so a bad proof cannot use one
+up. If DynamoDB does not answer, the request is refused.
 
 ## Secret storage
 
