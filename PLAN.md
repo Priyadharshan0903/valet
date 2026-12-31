@@ -134,7 +134,7 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 **`valet_approvals`** (PK `approval_id`, TTL 15 min)
 - `client_id`, `request_hash` (SHA-256 over method, URL, header names, body hash, secret names), `status` (`pending` | `approved` | `denied` | `used`), `decided_at`
 
-**`valet_audit`** (PK `client_id`, SK `ts#request_id`, TTL 90 days)
+**`valet_audit`** (PK `client_id`, SK `ts#request_id`, TTL 90 days; index `by_day` with PK UTC day and the same SK, to list all clients)
 - `secret_names`, `method`, `host`, `path`, `decision` (`allowed` | `denied:<code>` | `pending_approval`), `upstream_status`, `latency_ms`, `source_ip`
 
 **`valet_admin`**: owner's GitHub ID, WebAuthn credentials, dashboard sessions (TTL), and the sealed token signing key.
@@ -215,7 +215,7 @@ The same handlers are mounted under two prefixes. `valetctl` uses `/cli/admin/*`
 - `POST /admin/clients/{id}/revoke`: **no passkey on purpose.** Sets `status=disabled`, bumps `token_version`. Revoking must be one click.
 - `GET /admin/approvals`, `POST /admin/approvals/{id}/approve` **[passkey]**, `POST /admin/approvals/{id}/deny`
 - `GET /admin/audit?client_id=&secret=&decision=&day=&q=&cursor=&limit=`: newest first, **cursor-paged** (default 50, max 200). Filters run server-side. Returns `{ items, next_cursor, total }`; `next_cursor` is null on the last page. The dashboard loads pages on scroll (auto up to 500 rows, then a button). `decision` is `allowed`, `denied` or `pending_approval`; `day` is a local calendar date.
-- `GET /admin/audit/summary?client_id=&secret=`: pre-aggregated counts for the heatmap and tab counts so the browser never downloads raw rows for charts: `{ total, allowed, denied, pending, days: [{day,total,denied}], hours: [{weekday,hour,total,denied}] }` over the 90-day retention window. Bucket days and hours in the owner's timezone (send it as a `tz` parameter or store it with the admin record). DynamoDB note: the audit table is keyed by `client_id` + `ts`, so an all-clients query needs a GSI (or a daily rollup item per client written at audit time); decide this in phase 6.
+- `GET /admin/audit/summary?client_id=&secret=`: pre-aggregated counts for the heatmap and tab counts so the browser never downloads raw rows for charts: `{ total, allowed, denied, pending, days: [{day,total,denied}], hours: [{weekday,hour,total,denied}] }` over the 90-day retention window. Bucket days and hours in the owner's timezone (send it as a `tz` parameter or store it with the admin record). DynamoDB note: an all-clients query uses the `by_day` index and walks back day by day.
 
 ### 6.3 Local helper (`valetctl run`)
 
@@ -442,9 +442,9 @@ Issue 5b, DPoP:
 
 ### Phase 6: Audit and rate limits
 Concept: observability.
-- [ ] Audit writer L1; `valetctl audit tail`; audit list and summary handlers (section 6.2)
-- [ ] Rate limit A5
-- [ ] Structured slog fields: `request_id`, `client_id`, `decision`, `latency_ms`
+- [x] Audit writer L1; `valetctl audit tail`; audit list and summary handlers (section 6.2)
+- [x] Rate limit A5
+- [x] Structured slog fields: `request_id`, `client_id`, `decision`, `latency_ms`
 - **Done when:** every allowed and denied request appears in audit, and a burst gets 429s.
 
 ### Phase 7: Infra (first real deploy)

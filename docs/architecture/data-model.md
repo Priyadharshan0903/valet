@@ -2,9 +2,7 @@
 
 Valet keeps everything in DynamoDB (on-demand). Locally that is DynamoDB Local
 from `docker-compose.yml`. The source of truth is [`PLAN.md`](../../PLAN.md)
-section 4. `valet_secrets`, `valet_clients`, `valet_jti_denylist`,
-`valet_dpop_replay` and `valet_admin` exist today. The others are added in the
-phase that needs them.
+section 4. All tables exist today except `valet_approvals`, which phase 9 adds.
 
 All tables are prefixed `valet_`. Tables marked TTL expire items through the
 `expires_at` attribute (epoch seconds), so nothing needs a cleanup job.
@@ -49,7 +47,9 @@ erDiagram
   }
   AUDIT {
     string client_id PK
-    string ts_request_id "SK: ts#request_id"
+    string ts_id "SK: ts#request_id"
+    string day "UTC day, key of the by_day index"
+    string client_name "as it was then"
     list secret_names
     string method
     string host
@@ -92,7 +92,7 @@ kinds, told apart by their `id`.
 ## One proxy request
 
 Each `POST /v1/proxy` touches the tables in pipeline order. Any failure stops
-the request, and the audit write still happens.
+the request, and it still gets its audit entry.
 
 | Step | Table | Operation |
 |---|---|---|
@@ -100,8 +100,10 @@ the request, and the audit write still happens.
 | DPoP replay (A4) | `valet_dpop_replay` | Conditional put, fails if the `jti` exists |
 | Rate limit (A5) | `valet_ratelimit` | Atomic `ADD` on `client_id#minute` |
 | Approval (H1) | `valet_approvals` | Get, then mark `used` |
-| Decrypt | `valet_secrets` | Get the sealed record |
-| Audit (L1) | `valet_audit` | Put one entry, never values or bodies |
+| Policy | `valet_secrets` | Get the sealed record with its policy |
+| Audit (L1) | `valet_audit` | Put the entry. If this fails, nothing is sent |
+| Forward | | Decrypt, inject, send, scrub |
+| Result | `valet_audit` | Put the same entry again, with the status and latency |
 
 ## Design choices
 
@@ -138,7 +140,12 @@ the request, and the audit write still happens.
 
 - **Secret names are permanent.** `name` is the key and is bound into the
   encryption context, so a rename is a new secret plus a delete.
-- **Audit across all clients needs a GSI** or a daily rollup item per client,
-  because `valet_audit` is keyed by client. Decided in phase 6.
-- **About six DynamoDB calls per proxied request.** Cheap and fast enough, but
+- **The audit log of all clients is read day by day.** `valet_audit` is keyed by
+  client, so the `by_day` index holds the same entries by UTC day. A page walks
+  back from today. The total and the charts read all 90 days, about 90 small
+  queries, 10 at a time. That is fine for one owner. If it gets slow, daily
+  rollups are the next step.
+- **The index doubles the cost of an audit write** and can be a moment behind, so
+  a brand new entry may show up in the list a second late.
+- **About seven DynamoDB calls per proxied request.** Cheap and fast enough, but
   each one can fail, and a failure rejects the request (deny by default).

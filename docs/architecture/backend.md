@@ -119,7 +119,7 @@ flowchart TB
     jwt["Verify access token"]
     dpop["Check DPoP proof"]
     revoke["Check revocation"]
-    rate["Rate limit"]:::planned
+    rate["Rate limit<br/>internal/ratelimit"]
   end
 
   subgraph what["What do they want"]
@@ -129,20 +129,31 @@ flowchart TB
   end
 
   subgraph doit["Do it safely"]
+    audit["Audit: write the entry<br/>internal/audit"]
     ssrf["SSRF guard<br/>internal/ssrf"]
     decrypt["Decrypt secret<br/>internal/vault"]
     forward["Inject, forward, redact<br/>internal/proxy"]
   end
 
-  audit["Audit<br/>internal/audit"]:::planned
+  result["Audit: add the result"]
   dest(["Destination API"])
 
   req --> jwt --> revoke --> dpop --> rate
   rate --> parse --> policy --> approval
-  approval --> ssrf --> decrypt --> forward
+  approval --> audit --> ssrf --> decrypt --> forward
   forward <--> dest
-  forward --> audit
+  forward --> result
 ```
+
+The audit entry is written before anything is decrypted or sent. If that write
+fails, the request is refused, so nothing can happen without a record. The status
+and the latency are added afterwards. A denied request gets one entry too. A
+caller that Valet could not identify only goes to the log, so strangers cannot
+fill the table.
+
+The rate limit counts per client and per minute. All instances share the counter.
+Around the turn of a minute a client can send up to twice its limit in a short
+time, which is fine for stopping a flood.
 
 Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
 The admin API holds a `vault.Secrets`, which has no method that returns a value
