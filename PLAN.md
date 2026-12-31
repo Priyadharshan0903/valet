@@ -449,8 +449,8 @@ Concept: observability.
 
 ### Phase 7: Infra (first real deploy)
 Concept: infrastructure as code.
-- [ ] Terraform: KMS key (key policy: Lambda role gets `kms:Decrypt` and `kms:GenerateDataKey` with encryption context condition `app=valet`), DynamoDB tables with TTL, Lambda arm64, API Gateway HTTP API with custom domain + ACM cert, IAM auth on `/cli/admin/*`, default `execute-api` endpoint disabled, CloudWatch log retention 30 days, alarms (5xx rate, 429 spikes, denied spikes), AWS Budget alert at $15/month
-- [ ] `make build-lambda` produces `bootstrap` for `provided.al2023` arm64
+- [x] Terraform: KMS key (key policy: Lambda role gets `kms:Decrypt` and `kms:GenerateDataKey` with encryption context condition `app=valet`), DynamoDB tables with TTL, Lambda arm64, API Gateway HTTP API with custom domain + ACM cert, IAM auth on `/cli/admin/*`, default `execute-api` endpoint disabled, CloudWatch log retention 30 days, alarms (5xx rate, 429 spikes, denied spikes), AWS Budget alert at $15/month
+- [x] `make build-lambda` produces `bootstrap` for `provided.al2023` arm64
 - [ ] **Human approval required before `terraform apply`.**
 - **Done when:** `valetctl`, including `valetctl run`, works against `api.<domain>` end to end.
 
@@ -553,7 +553,7 @@ One repo, three independently deployable parts. Each has its own workflow, filte
 
 ## 13. Open questions (ask the human)
 
-- Q1. Which domain? (`<domain>` above)
+- Q1. Which domain? (`<domain>` above) It is a Terraform variable with no default, so nothing else waits for the answer.
 - Q2. GitHub OAuth app for dashboard login: owner creates it in phase 8; client secret stored where? (Proposal: SSM Parameter Store SecureString.)
 - Q3. Should any secret ever allow `body` or `query` placeholders in v1, or keep headers-only everywhere?
 - Q4. Approval notifications: email (SES), push (ntfy), or Telegram?
