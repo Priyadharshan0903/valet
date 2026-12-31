@@ -9,7 +9,7 @@ DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
 DYNAMODB_ENDPOINT := http://127.0.0.1:8000
 
-.PHONY: help dev db-up db-down run test test-db test-browser contract cover vet lint vuln build build-lambda infra-check check
+.PHONY: help dev db-up db-down run test test-db test-browser contract cover vet lint vuln build build-lambda release infra-check check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -61,6 +61,17 @@ build: ## Build binaries into bin/
 
 build-lambda: ## Build bin/lambda/bootstrap for AWS Lambda (arm64)
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -ldflags="-s -w" -o bin/lambda/bootstrap ./cmd/valet
+
+# The version comes from the git tag, see cmd/valetctl/version.go.
+release: ## Build valetctl for macOS and Linux into dist/, with checksums
+	@test ! -e dist || { echo "dist/ is left from an earlier build: delete it first"; exit 1; }
+	@set -e; for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do \
+		name=valetctl_$${target%/*}_$${target#*/}; \
+		mkdir -p "dist/bin/$$name" && cp LICENSE "dist/bin/$$name/"; \
+		GOOS=$${target%/*} GOARCH=$${target#*/} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "dist/bin/$$name/valetctl" ./cmd/valetctl; \
+		tar -C "dist/bin/$$name" -czf "dist/$$name.tar.gz" valetctl LICENSE; \
+	done
+	@cd dist && { sha256sum *.tar.gz 2>/dev/null || shasum -a 256 *.tar.gz; } > checksums.txt && cat checksums.txt
 
 infra-check: ## Check the Terraform files without touching AWS
 	terraform -chdir=infra fmt -check -recursive
