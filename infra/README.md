@@ -104,6 +104,23 @@ case set `VALET_AWS_REGION`.
 To change the secret later, run `put-parameter` with `--overwrite`, then deploy
 again so that Lambda reads it afresh.
 
+## Put the dashboard online
+
+GitHub Pages serves it from this repository. Do the first two steps in this order,
+so that nobody else can claim the name in between.
+
+1. In the repository's Settings, Pages: set the source to GitHub Actions and the
+   custom domain to `app.<domain>`.
+2. At your DNS provider, add a CNAME record from `app` to `<your GitHub name>.github.io`.
+   When GitHub has checked it, turn on "Enforce HTTPS".
+3. In Settings, Secrets and variables, Actions, Variables, set
+   `VITE_USE_MOCK` to `false` and `VITE_API_URL` to `https://api.<domain>`.
+4. Run the `web` workflow from the Actions tab.
+5. Sign in, start any change, and add your first passkey with the code from
+   `valetctl admin passkey-enroll`.
+
+Until step 3 the site shows made-up data and talks to nothing.
+
 ## Update
 
 ```sh
@@ -143,7 +160,7 @@ The state bucket and the DNS records are yours to delete.
 | Part | Protection |
 |---|---|
 | `/cli/admin/*` | The gateway checks your AWS identity (IAM), and Valet checks that it did |
-| `/admin/*` | Valet checks your GitHub login, the exact origin of the dashboard and a CSRF token |
+| `/admin/*` | Valet checks your GitHub login, the exact origin of the dashboard and a CSRF token. Changes, except revoking and narrowing a client, also need a passkey |
 | `/v1/*` | Valet checks the client's token and DPoP proof |
 | KMS key | Only Valet's role can decrypt, and only with the context `app=valet` |
 | Lambda role | Only the DynamoDB calls listed per table in `tables.json`, its own log group and one Parameter Store value |

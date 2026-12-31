@@ -214,6 +214,8 @@ The same handlers are mounted under two prefixes. `valetctl` uses `/cli/admin/*`
 - `PATCH /admin/clients/{id}/scope` **[passkey]** when widening scope; narrowing needs no passkey
 - `POST /admin/clients/{id}/revoke`: **no passkey on purpose.** Sets `status=disabled`, bumps `token_version`. Revoking must be one click.
 - `GET /admin/approvals`, `POST /admin/approvals/{id}/approve` **[passkey]**, `POST /admin/approvals/{id}/deny`
+- `GET /admin/passkeys`: names and dates. `POST /admin/passkeys/options` and `POST /admin/passkeys` add one: the first needs the one-time code from `valetctl admin passkey-enroll`, every other one **[passkey]**. `POST /admin/passkeys/check/options` and `POST /admin/passkeys/check` are the check itself.
+- Only under `/cli/admin`: `POST /passkeys/code` and `DELETE /passkeys`, for `valetctl admin passkey-enroll` and `passkey-reset`. A stolen dashboard session must not reach them.
 - `GET /admin/audit?client_id=&secret=&decision=&day=&q=&cursor=&limit=`: newest first, **cursor-paged** (default 50, max 200). Filters run server-side. Returns `{ items, next_cursor, total }`; `next_cursor` is null on the last page. The dashboard loads pages on scroll (auto up to 500 rows, then a button). `decision` is `allowed`, `denied` or `pending_approval`; `day` is a local calendar date.
 - `GET /admin/audit/summary?client_id=&secret=`: pre-aggregated counts for the heatmap and tab counts so the browser never downloads raw rows for charts: `{ total, allowed, denied, pending, days: [{day,total,denied}], hours: [{weekday,hour,total,denied}] }` over the 90-day retention window. Bucket days and hours in the owner's timezone (send it as a `tz` parameter or store it with the admin record). DynamoDB note: an all-clients query uses the `by_day` index and walks back day by day.
 
@@ -462,20 +464,20 @@ Issue 8a, login:
 - [x] Session cookie D1, CSRF D2, no GET mutations D3
 
 Issue 8b, passkeys and going live:
-- [ ] Passkey registration + step-up D4
-- [ ] Screens: secrets (add, rotate, delete, edit policy, never show values), clients (create, scope, one-click revoke), audit log, approvals
-- [ ] CSP meta and safe rendering D6
-- [ ] Deploy to `app.<domain>` on GitHub Pages
+- [x] Passkey registration + step-up D4
+- [x] Screens: secrets (add, rotate, delete, edit policy, never show values), clients (create, scope, one-click revoke), audit log. Approvals stay hidden in live mode until phase 9
+- [x] CSP meta and safe rendering D6
+- [ ] Deploy to `app.<domain>` on GitHub Pages (prepared: the owner follows "Put the dashboard online" in `infra/README.md`)
 - **Done when:** every admin action works from the browser and passkey-gated actions fail without a fresh assertion.
 
 UI-first progress (the screens were built early, against a mock API, so the backend can be shaped by a real UI):
 - [x] `web/` scaffold: Vite + React + TS, CSS modules, light and dark theme, hash router
 - [x] Screens: login, secrets (create, rotate, policy, delete; values never shown), clients (register public JWK, scope, one-click revoke), approvals, audit log
-- [x] Typed `AdminApi` interface matching section 6.2, with an in-memory mock adapter (`VITE_USE_MOCK=true`) and an HTTP adapter (`api/http.ts`, untested until the backend exists)
+- [x] Typed `AdminApi` interface matching section 6.2, with an in-memory mock adapter (`VITE_USE_MOCK=true`) and an HTTP adapter (`api/http.ts`)
 - [x] Build-time CSP `<meta>` (no inline scripts), verified in a real browser with no violations
 - [x] GitHub Pages workflow `.github/workflows/web.yml`
-- [ ] Real GitHub OAuth, session cookie + CSRF, real WebAuthn (the step-up gate in `components/StepUp.tsx` is simulated)
-- [ ] Contract check: the HTTP adapter's assumed endpoints (see header comment of `web/src/api/http.ts`) match the Go API, including `GET /admin/session` returning a CSRF token
+- [x] Real GitHub OAuth, session cookie + CSRF, real WebAuthn
+- [x] Contract check: `web/contract.json` records every call of the HTTP adapter, and `internal/server/contract_test.go` makes them on the Go API
 
 ### Phase 9: Human approval
 Concept: async approval flow.
@@ -545,7 +547,7 @@ One repo, three independently deployable parts. Each has its own workflow, filte
 **Dashboard hosting details**
 - `vite.config.ts` uses `base: "./"`, so the same build works on `app.<domain>` and on a `github.io/<repo>` project path. Routing is hash-based because GitHub Pages cannot rewrite unknown paths to `index.html`.
 - The bundle contains no secrets. The only build-time settings are `VITE_API_URL` and `VITE_USE_MOCK`, set as GitHub repository variables (not secrets). `VITE_API_URL` is also written into the CSP `connect-src`.
-- Custom domain: add `web/public/CNAME` containing `app.<domain>` once Q1 is answered, and set the DNS CNAME to `<user>.github.io`. Enable "Enforce HTTPS" in the Pages settings.
+- Custom domain: set it in the Pages settings, then point the DNS CNAME to `<user>.github.io` and enable "Enforce HTTPS". A `CNAME` file has no effect here, because GitHub ignores it when a workflow deploys the site.
 - GitHub Pages cannot send response headers. The CSP `<meta>` cannot carry `frame-ancestors`, so clickjacking protection relies on the passkey step-up (D4) and `SameSite=Strict` (D1). If real headers are wanted, move to S3 + CloudFront (Q5).
 - Cross-origin setup: the SPA (`app.<domain>`) calls the API (`api.<domain>`) with `credentials: "include"`. The API must therefore return `Access-Control-Allow-Origin: https://app.<domain>` (exact origin, never `*`), `Access-Control-Allow-Credentials: true`, and allow the `X-CSRF-Token` and `Content-Type` headers. Cookies are same-site because both hosts share the registrable domain.
 
