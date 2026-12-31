@@ -19,6 +19,7 @@ func TestParse(t *testing.T) {
 		{"https://user:pw@api.example.com", false},
 		{"https://api.example.com/v1", false},
 		{"https://api.example.com?x=1", false},
+		{"https://api.example.com?", false},
 		{"ftp://127.0.0.1", false},
 		{"127.0.0.1:8787", false},
 		{"", false},

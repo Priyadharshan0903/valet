@@ -11,7 +11,7 @@ import (
 // allowed only for a loopback address, in local dev (E5).
 func Parse(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("the Valet URL must look like https://api.example.com, with no path")
 	}
 	u.Path = ""
