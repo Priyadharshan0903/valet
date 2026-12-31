@@ -12,20 +12,25 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/ssrf/ssrftest"
+	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
 const (
 	testToken = "TESTONLY-access-token"
+	rateLimit = 100
 	githubKey = "ghp_TESTONLY000000000000000000000000000"
 	openKey   = "open-TESTONLY+/key="
 )
@@ -37,8 +42,9 @@ type fixture struct {
 	h       *Handler
 	secrets *vault.Secrets
 	store   vault.SecretStore
+	audit   *audit.Log
 	logs    *bytes.Buffer
-	calls   int // requests that reached the fake GitHub
+	calls   atomic.Int32 // requests that reached the fake GitHub
 }
 
 func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
@@ -51,12 +57,16 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	f.secrets = vault.NewSecrets(keys, f.store, time.Now)
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.calls++
+		f.calls.Add(1)
 		upstream(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	f.h = New(login{}, vault.NewOpener(f.secrets), ssrftest.Transport(srv, log), log)
+	f.audit = audit.New(nil, audit.Table, time.Now)
+	f.h = New(Config{
+		Auth: login{}, Secrets: vault.NewOpener(f.secrets), Audit: f.audit, Log: log, Transport: ssrftest.Transport(srv, log),
+		Limits: ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now),
+	})
 
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
 		AllowedHosts:   []string{"example.com"},
@@ -74,7 +84,7 @@ func (login) Authenticate(r *http.Request) (auth.Client, error) {
 	if r.Header.Get("Authorization") != "DPoP "+testToken {
 		return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required.")
 	}
-	return auth.Client{ID: "cli_test", Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY"}}}, nil
+	return auth.Client{ID: "cli_test", Name: "laptop", RateLimit: rateLimit, Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY"}}}, nil
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
@@ -88,9 +98,9 @@ func (f *fixture) set(name, value string, p vault.Policy) {
 	}
 }
 
-type call = api.ProxyRequest
+type request = api.ProxyRequest
 
-func (f *fixture) send(c call) *httptest.ResponseRecorder {
+func (f *fixture) send(c request) *httptest.ResponseRecorder {
 	f.t.Helper()
 	body, err := json.Marshal(c)
 	if err != nil {
@@ -103,7 +113,7 @@ func (f *fixture) send(c call) *httptest.ResponseRecorder {
 	return rec
 }
 
-func (f *fixture) ok(c call) api.ProxyResponse {
+func (f *fixture) ok(c request) api.ProxyResponse {
 	f.t.Helper()
 	rec := f.send(c)
 	var out api.ProxyResponse
@@ -113,7 +123,7 @@ func (f *fixture) ok(c call) api.ProxyResponse {
 	return out
 }
 
-func (f *fixture) refused(c call, status int, code string) {
+func (f *fixture) refused(c request, status int, code string) {
 	f.t.Helper()
 	rec := f.send(c)
 	if rec.Code != status || !strings.Contains(rec.Body.String(), `"code":"`+code+`"`) {
@@ -146,7 +156,7 @@ func TestHeaderPlaceholderReachesTheDestination(t *testing.T) {
 	h["Accept"] = "application/vnd.github+json"
 	h["Accept-Encoding"] = "gzip"
 	h["Content-Length"] = "999"
-	out := f.ok(call{Method: "POST", URL: "https://example.com/repos/app/issues?state=open", Headers: h, Body: `{"title":"Bug"}`})
+	out := f.ok(request{Method: "POST", URL: "https://example.com/repos/app/issues?state=open", Headers: h, Body: `{"title":"Bug"}`})
 
 	if a := got.Header.Get("Authorization"); a != "Bearer "+githubKey {
 		t.Errorf("Authorization = %q", a)
@@ -182,7 +192,7 @@ func TestQueryAndBodyPlaceholders(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		body = string(b)
 	})
-	f.ok(call{
+	f.ok(request{
 		Method: "POST", URL: "https://example.com/x?key={{secret:OPEN_KEY}}",
 		Body: base64.StdEncoding.EncodeToString([]byte("k={{secret:OPEN_KEY}}")), BodyEncoding: "base64",
 	})
@@ -201,40 +211,40 @@ func TestRefusedRequestsNeverReachTheDestination(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		call   call
+		call   request
 		status int
 		code   string
 	}{
-		{"placeholder in the body", call{Method: "POST", URL: "https://example.com/repos/app/issues", Body: "{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
-		{"placeholder in the path", call{Method: "GET", URL: "https://example.com/{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
-		{"placeholder in the host", call{Method: "GET", URL: "https://{{secret:GITHUB_TOKEN}}.evil.example/"}, 403, "placeholder_location_denied"},
-		{"placeholder in a header name", call{Method: "GET", URL: "https://example.com/user", Headers: map[string]string{"{{secret:GITHUB_TOKEN}}": "1"}}, 403, "placeholder_location_denied"},
-		{"wrong host", call{Method: "GET", URL: "https://evil.example/user", Headers: auth}, 403, "host_not_allowed"},
-		{"wrong route", call{Method: "GET", URL: "https://example.com/orgs", Headers: auth}, 403, "route_not_allowed"},
-		{"approval route", call{Method: "DELETE", URL: "https://example.com/repos/app", Headers: auth}, 403, "approval_required"},
-		{"unknown secret", call{Method: "GET", URL: "https://example.com/user", Headers: bearer("NOPE")}, 403, "secret_not_permitted"},
-		{"no placeholder", call{Method: "GET", URL: "https://example.com/user"}, 400, "no_placeholder"},
-		{"plain http", call{Method: "GET", URL: "http://example.com/user", Headers: auth}, 403, "destination_not_allowed"},
-		{"other port", call{Method: "GET", URL: "https://example.com:8443/user", Headers: auth}, 403, "destination_not_allowed"},
-		{"IP address", call{Method: "GET", URL: "https://127.0.0.1/user", Headers: auth}, 403, "destination_not_allowed"},
-		{"user info", call{Method: "GET", URL: "https://a:b@example.com/user", Headers: auth}, 400, "invalid_request"},
-		{"relative URL", call{Method: "GET", URL: "/user", Headers: auth}, 400, "invalid_request"},
-		{"opaque URL", call{Method: "GET", URL: "https:example.com/user", Headers: auth}, 400, "invalid_request"},
-		{"unknown method", call{Method: "CONNECT", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
-		{"lower case method", call{Method: "get", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
-		{"host header", call{Method: "GET", URL: "https://example.com/user", Headers: with("Host", "evil.example")}, 403, "header_not_allowed"},
-		{"line break in a header", call{Method: "GET", URL: "https://example.com/user", Headers: with("X-A", "1\r\nHost: evil.example")}, 400, "invalid_request"},
-		{"space in a header name", call{Method: "GET", URL: "https://example.com/user", Headers: with("Host ", "evil.example")}, 400, "invalid_request"},
-		{"repeated header", call{Method: "GET", URL: "https://example.com/user", Headers: with("authorization", "x")}, 400, "invalid_request"},
-		{"bad base64", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: "%", BodyEncoding: "base64"}, 400, "invalid_request"},
-		{"unknown encoding", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, BodyEncoding: "gzip"}, 400, "invalid_request"},
-		{"body too large", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: strings.Repeat("a", MaxRequestBody+1)}, 413, "request_too_large"},
+		{"placeholder in the body", request{Method: "POST", URL: "https://example.com/repos/app/issues", Body: "{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
+		{"placeholder in the path", request{Method: "GET", URL: "https://example.com/{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
+		{"placeholder in the host", request{Method: "GET", URL: "https://{{secret:GITHUB_TOKEN}}.evil.example/"}, 403, "placeholder_location_denied"},
+		{"placeholder in a header name", request{Method: "GET", URL: "https://example.com/user", Headers: map[string]string{"{{secret:GITHUB_TOKEN}}": "1"}}, 403, "placeholder_location_denied"},
+		{"wrong host", request{Method: "GET", URL: "https://evil.example/user", Headers: auth}, 403, "host_not_allowed"},
+		{"wrong route", request{Method: "GET", URL: "https://example.com/orgs", Headers: auth}, 403, "route_not_allowed"},
+		{"approval route", request{Method: "DELETE", URL: "https://example.com/repos/app", Headers: auth}, 403, "approval_required"},
+		{"unknown secret", request{Method: "GET", URL: "https://example.com/user", Headers: bearer("NOPE")}, 403, "secret_not_permitted"},
+		{"no placeholder", request{Method: "GET", URL: "https://example.com/user"}, 400, "no_placeholder"},
+		{"plain http", request{Method: "GET", URL: "http://example.com/user", Headers: auth}, 403, "destination_not_allowed"},
+		{"other port", request{Method: "GET", URL: "https://example.com:8443/user", Headers: auth}, 403, "destination_not_allowed"},
+		{"IP address", request{Method: "GET", URL: "https://127.0.0.1/user", Headers: auth}, 403, "destination_not_allowed"},
+		{"user info", request{Method: "GET", URL: "https://a:b@example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"relative URL", request{Method: "GET", URL: "/user", Headers: auth}, 400, "invalid_request"},
+		{"opaque URL", request{Method: "GET", URL: "https:example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"unknown method", request{Method: "CONNECT", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"lower case method", request{Method: "get", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"host header", request{Method: "GET", URL: "https://example.com/user", Headers: with("Host", "evil.example")}, 403, "header_not_allowed"},
+		{"line break in a header", request{Method: "GET", URL: "https://example.com/user", Headers: with("X-A", "1\r\nHost: evil.example")}, 400, "invalid_request"},
+		{"space in a header name", request{Method: "GET", URL: "https://example.com/user", Headers: with("Host ", "evil.example")}, 400, "invalid_request"},
+		{"repeated header", request{Method: "GET", URL: "https://example.com/user", Headers: with("authorization", "x")}, 400, "invalid_request"},
+		{"bad base64", request{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: "%", BodyEncoding: "base64"}, 400, "invalid_request"},
+		{"unknown encoding", request{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, BodyEncoding: "gzip"}, 400, "invalid_request"},
+		{"body too large", request{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: strings.Repeat("a", MaxRequestBody+1)}, 413, "request_too_large"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { f.refused(tt.call, tt.status, tt.code) })
 	}
-	if f.calls != 0 {
-		t.Fatalf("%d refused requests reached the destination", f.calls)
+	if f.calls.Load() != 0 {
+		t.Fatalf("%d refused requests reached the destination", f.calls.Load())
 	}
 }
 
@@ -269,7 +279,7 @@ func TestEchoedKeysAreRedacted(t *testing.T) {
 	})
 	// OPEN_KEY looks like no known key format, so only the value itself can find it.
 	for name, key := range map[string]string{"GITHUB_TOKEN": githubKey, "OPEN_KEY": openKey} {
-		out := f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer(name)})
+		out := f.ok(request{Method: "GET", URL: "https://example.com/user", Headers: bearer(name)})
 		all := out.Body + strings.Join(out.Headers["X-Echo"], "") + strings.Join(out.Headers["Location"], "")
 		if strings.Contains(all, "TESTONLY") || strings.Contains(all, base64.StdEncoding.EncodeToString([]byte("user:" + key))[8:20]) {
 			t.Errorf("%s came back: %+v", name, out)
@@ -288,16 +298,16 @@ func TestCompressedResponseIsRefused(t *testing.T) {
 		_, _ = io.WriteString(zw, r.Header.Get("Authorization"))
 		_ = zw.Close()
 	})
-	f.refused(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 502, "response_encoded")
+	f.refused(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 502, "response_encoded")
 }
 
 func TestRedirectIsReturnedNotFollowed(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://example.com/user", http.StatusFound)
 	})
-	out := f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
-	if out.Status != http.StatusFound || f.calls != 1 {
-		t.Fatalf("status %d after %d calls, want one 302", out.Status, f.calls)
+	out := f.ok(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
+	if out.Status != http.StatusFound || f.calls.Load() != 1 {
+		t.Fatalf("status %d after %d calls, want one 302", out.Status, f.calls.Load())
 	}
 }
 
@@ -316,7 +326,7 @@ func TestResponseSizesAndEncodings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tt.body) })
-			c := call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}
+			c := request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}
 			if tt.wantEncoding == "" {
 				f.refused(c, 502, "response_too_large")
 				return
@@ -338,7 +348,7 @@ func TestTimeout(t *testing.T) {
 	f := newFixture(t, func(_ http.ResponseWriter, r *http.Request) { <-release })
 	t.Cleanup(func() { close(release) })
 	f.h.timeout = 50 * time.Millisecond
-	f.refused(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 504, "upstream_timeout")
+	f.refused(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 504, "upstream_timeout")
 }
 
 // Go's transport errors can quote the URL, which may hold a filled-in key.
@@ -347,7 +357,7 @@ func TestTransportErrorsDoNotLeak(t *testing.T) {
 	f.h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return nil, &net.OpError{Op: "dial " + r.URL.String(), Err: io.ErrUnexpectedEOF}
 	})
-	f.refused(call{Method: "GET", URL: "https://example.com/x?k={{secret:OPEN_KEY}}"}, 502, "upstream_failed")
+	f.refused(request{Method: "GET", URL: "https://example.com/x?k={{secret:OPEN_KEY}}"}, 502, "upstream_failed")
 	if logs := f.logs.String(); !strings.Contains(logs, "upstream call failed") || strings.Contains(logs, "TESTONLY") {
 		t.Fatalf("logs = %s", logs)
 	}
@@ -369,7 +379,7 @@ func TestInternalDestinationIsRefused(t *testing.T) {
 		Log:      slog.New(slog.DiscardHandler),
 		Resolver: ssrftest.Resolver("169.254.169.254"),
 	})
-	rec := f.send(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
+	rec := f.send(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "destination_not_allowed") || strings.Contains(rec.Body.String(), "169.254") {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
@@ -382,9 +392,9 @@ func TestFailedLastUsedUpdateDoesNotFailTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.secrets = vault.NewSecrets(keys, failingTouch{vault.NewMemStore()}, time.Now)
-	f.h.secrets = vault.NewOpener(f.secrets)
+	f.h.Secrets = vault.NewOpener(f.secrets)
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{AllowedHosts: []string{"example.com"}})
-	f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
+	f.ok(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
 	if !strings.Contains(f.logs.String(), "could not update last_used_at") {
 		t.Fatal("the failure was not logged")
 	}

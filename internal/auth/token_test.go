@@ -62,7 +62,7 @@ func (f *tokenFixture) register(name string) (ed25519.PrivateKey, clients.Client
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	c, err := f.cfg.Clients.Create(context.Background(), name, pub, clients.Scope{Secrets: []string{"GITHUB_TOKEN"}, Routes: []string{"GET /user"}})
+	c, err := f.cfg.Clients.Create(context.Background(), name, pub, clients.Scope{Secrets: []string{"GITHUB_TOKEN"}, Routes: []string{"GET /user"}, RateLimitPerMin: 7})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestAccessTokenCarriesTheClientsScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ID != f.client.ID || !c.Scope.Allows("GITHUB_TOKEN") || c.Scope.Allows("OTHER") || len(c.Scope.Routes) != 1 {
+	if c.ID != f.client.ID || !c.Scope.Allows("GITHUB_TOKEN") || c.Scope.Allows("OTHER") || len(c.Scope.Routes) != 1 || c.RateLimit != 7 {
 		t.Fatalf("client = %+v", c)
 	}
 	if got, _ := f.cfg.Clients.Get(context.Background(), f.client.ID); got.LastSeenAt.IsZero() {

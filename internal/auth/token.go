@@ -271,5 +271,8 @@ func (t *Tokens) Authenticate(r *http.Request) (Client, error) {
 	if err := t.clients.Seen(r.Context(), c); err != nil {
 		t.log.Warn("could not update last_seen_at", "client_id", c.ID, "error", err)
 	}
-	return Client{ID: c.ID, Name: c.Name, Scope: policy.Scope{Secrets: c.Scope.Secrets, Routes: c.Scope.Routes}}, nil
+	return Client{
+		ID: c.ID, Name: c.Name, RateLimit: c.Scope.RateLimitPerMin,
+		Scope: policy.Scope{Secrets: c.Scope.Secrets, Routes: c.Scope.Routes},
+	}, nil
 }
