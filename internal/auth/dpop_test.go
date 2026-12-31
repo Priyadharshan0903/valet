@@ -15,14 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/dpop"
+	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/table"
 )
@@ -204,11 +202,7 @@ func TestTokenEndpointNeedsTheClientsProof(t *testing.T) {
 func TestNoReplayTableMeansNoAccess(t *testing.T) {
 	f := newTokenFixture(t)
 	token := f.accessToken()
-	down := dynamodb.New(dynamodb.Options{
-		Region: "local", BaseEndpoint: aws.String("http://127.0.0.1:1"), RetryMaxAttempts: 1,
-		Credentials: credentials.NewStaticCredentialsProvider("TESTONLY", "TESTONLY", ""),
-	})
-	f.tokens.replays = table.New[JTI](down, ReplayTable)
+	f.tokens.replays = table.New[JTI](dynamotest.Down(), ReplayTable)
 	if err := f.try("DPoP "+token, f.proof(f.key, "GET", "/v1/catalog", token)); err == nil {
 		t.Fatal("the request was accepted")
 	}

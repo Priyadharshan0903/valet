@@ -10,19 +10,21 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/Priyadharshan0903/valet/internal/admin"
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/catalog"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
+	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
 // Tables lists every table, so that dev can create the missing ones.
-var Tables = []dynamo.Table{vault.SecretsTable, clients.Table, auth.AdminTable, auth.ReplayTable, auth.DenylistTable}
+var Tables = []dynamo.Table{vault.SecretsTable, clients.Table, auth.AdminTable, auth.ReplayTable, auth.DenylistTable, audit.Table, ratelimit.Table}
 
 // Options is what a Server is built from.
 type Options struct {
@@ -42,8 +44,11 @@ type Server struct {
 	transport *ssrf.Transport
 	tokens    *auth.Tokens
 
+	limits *ratelimit.Limiter
+
 	Secrets *vault.Secrets
 	Clients *clients.Registry
+	Audit   *audit.Log
 }
 
 func New(o Options) *Server {
@@ -71,6 +76,8 @@ func New(o Options) *Server {
 		}),
 		Secrets: vault.NewSecrets(o.Keys, store, time.Now),
 		Clients: registry,
+		Audit:   audit.New(o.DB, audit.Table, time.Now),
+		limits:  ratelimit.New(table.New[ratelimit.Window](o.DB, ratelimit.Table), time.Now),
 	}
 }
 
@@ -86,8 +93,10 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	mux.Handle("POST /v1/token", s.tokens)
-	mux.Handle("GET /v1/catalog", catalog.New(s.tokens, s.Secrets, s.log))
-	mux.Handle("POST /v1/proxy", proxy.New(s.tokens, vault.NewOpener(s.Secrets), s.transport, s.log))
+	mux.Handle("GET /v1/catalog", catalog.New(s.tokens, s.limits, s.Secrets, s.log))
+	mux.Handle("POST /v1/proxy", proxy.New(proxy.Config{
+		Auth: s.tokens, Limits: s.limits, Secrets: vault.NewOpener(s.Secrets), Audit: s.Audit, Log: s.log, Transport: s.transport,
+	}))
 	return mux
 }
 

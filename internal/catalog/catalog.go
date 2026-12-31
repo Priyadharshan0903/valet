@@ -10,17 +10,19 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
 type Handler struct {
 	auth    auth.Authenticator
+	limits  *ratelimit.Limiter
 	secrets *vault.Secrets
 	log     *slog.Logger
 }
 
-func New(a auth.Authenticator, secrets *vault.Secrets, log *slog.Logger) *Handler {
-	return &Handler{auth: a, secrets: secrets, log: log}
+func New(a auth.Authenticator, limits *ratelimit.Limiter, secrets *vault.Secrets, log *slog.Logger) *Handler {
+	return &Handler{auth: a, limits: limits, secrets: secrets, log: log}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +38,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) entries(r *http.Request) ([]api.CatalogEntry, error) {
 	client, err := h.auth.Authenticate(r)
 	if err != nil {
+		return nil, err
+	}
+	if err := h.limits.Allow(r.Context(), client.ID, client.RateLimit); err != nil {
 		return nil, err
 	}
 	metas, err := h.secrets.List(r.Context())

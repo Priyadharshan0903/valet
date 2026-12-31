@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
@@ -42,4 +43,12 @@ func Create(t testing.TB, db *dynamodb.Client, table dynamo.Table) dynamo.Table 
 		}
 	})
 	return table
+}
+
+// Down returns a client for a DynamoDB that never answers.
+func Down() *dynamodb.Client {
+	return dynamodb.New(dynamodb.Options{
+		Region: "local", BaseEndpoint: aws.String("http://127.0.0.1:1"), RetryMaxAttempts: 1,
+		Credentials: credentials.NewStaticCredentialsProvider("TESTONLY", "TESTONLY", ""),
+	})
 }
