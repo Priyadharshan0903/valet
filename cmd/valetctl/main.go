@@ -35,6 +35,10 @@ Clients:
 Audit log:
   audit tail [--client NAME] [--follow] show the latest requests, and new ones as they come
 
+Dashboard:
+  admin passkey-enroll                  print a code for your first passkey
+  admin passkey-reset [--yes]           remove every passkey, if you lost yours
+
 VALET_URL is the address of Valet (default http://127.0.0.1:8787).
 Run "valetctl secret set -h" to see the flags of a command.
 `
@@ -100,6 +104,8 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "run":
 		return c.runCommand(ctx, args[1:])
+	case "admin":
+		return c.adminCommand(ctx, args[1:])
 	case "audit":
 		return c.audit(ctx, args[1:])
 	case "client":
