@@ -1,5 +1,5 @@
-// Package admin holds the owner's API: secrets, clients and the audit log for
-// now, approvals later. The same handlers serve valetctl under /cli/admin and the
+// Package admin holds the owner's API: secrets, clients, the audit log and
+// approvals. The same handlers serve valetctl under /cli/admin and the
 // dashboard under /admin. The caller of Handler must put the right login check in
 // front of it.
 package admin
@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/problem"
@@ -21,6 +22,8 @@ type API struct {
 	secrets *vault.Secrets
 	clients *clients.Registry
 	audit   *audit.Log
+
+	approvals *approval.Store // only in the dashboard's copy
 }
 
 func New(log *slog.Logger, secrets *vault.Secrets, clients *clients.Registry, audit *audit.Log) *API {
@@ -36,15 +39,33 @@ func NoStepUp(*http.Request) error { return nil }
 
 // Handler serves paths such as /secrets. Mount it with http.StripPrefix. stepUp
 // runs before the routes marked [passkey] in PLAN.md section 6.2 do anything.
-func (a *API) Handler(stepUp StepUp) http.Handler {
-	passkey := func(h handler) http.Handler {
-		return a.handle(func(w http.ResponseWriter, r *http.Request) error {
-			if err := stepUp(r); err != nil {
-				return err
-			}
-			return h(w, r)
-		})
-	}
+func (a *API) Handler(stepUp StepUp) http.Handler { return a.routes(stepUp) }
+
+// Dashboard serves the same paths and approvals too. Approving takes a passkey
+// (H2), which only the dashboard can check, so valetctl cannot do it: an agent on
+// the owner's machine could run valetctl.
+func (a *API) Dashboard(stepUp StepUp, approvals *approval.Store) http.Handler {
+	with := *a
+	with.approvals = approvals
+	mux := with.routes(stepUp)
+	mux.Handle("GET /approvals", with.handle(with.listApprovals))
+	mux.Handle("POST /approvals/{id}/approve", with.passkey(stepUp, with.decide(true)))
+	mux.Handle("POST /approvals/{id}/deny", with.handle(with.decide(false)))
+	return mux
+}
+
+// passkey runs h only after stepUp has agreed.
+func (a *API) passkey(stepUp StepUp, h handler) http.Handler {
+	return a.handle(func(w http.ResponseWriter, r *http.Request) error {
+		if err := stepUp(r); err != nil {
+			return err
+		}
+		return h(w, r)
+	})
+}
+
+func (a *API) routes(stepUp StepUp) *http.ServeMux {
+	passkey := func(h handler) http.Handler { return a.passkey(stepUp, h) }
 	mux := http.NewServeMux()
 	mux.Handle("GET /secrets", a.handle(a.listSecrets))
 	mux.Handle("PUT /secrets/{name}", passkey(a.putSecret))
