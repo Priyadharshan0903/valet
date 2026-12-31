@@ -15,6 +15,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
+	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -28,7 +29,7 @@ func testApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore(), auth: auth.DenyAll{}, transport: newTransport()}
+	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore(), auth: auth.DenyAll{}, transport: ssrf.New(ssrf.Config{Log: discardLogger()})}
 }
 
 func TestRoutes(t *testing.T) {
