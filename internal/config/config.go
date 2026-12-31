@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+
+	"github.com/Priyadharshan0903/valet/internal/valeturl"
 )
 
 type Env string
@@ -42,6 +44,7 @@ type Config struct {
 	Env              Env
 	Local            bool // plain HTTP server instead of Lambda
 	Addr             string
+	PublicURL        *url.URL // how clients reach Valet, such as https://api.example.com
 	Store            StoreKind
 	DynamoDBEndpoint string // DynamoDB Local; empty in prod
 	KeyProvider      KeyProviderKind
@@ -135,7 +138,31 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	if err := c.loadPublicURL(get); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+// loadPublicURL reads the address that tokens are bound to. It must come from the
+// owner and never from a request.
+func (c *Config) loadPublicURL(get func(string) string) error {
+	raw := get("VALET_PUBLIC_URL")
+	if raw == "" {
+		if c.Env != EnvDev {
+			return fmt.Errorf("VALET_PUBLIC_URL is required when VALET_ENV=%s", c.Env)
+		}
+		raw = "http://" + c.Addr
+	}
+	u, err := valeturl.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("VALET_PUBLIC_URL: %w", err)
+	}
+	if c.Env != EnvDev && u.Scheme != "https" {
+		return fmt.Errorf("VALET_PUBLIC_URL must use https when VALET_ENV=%s", c.Env)
+	}
+	c.PublicURL = u
+	return nil
 }
 
 // loadStore picks the store. In dev, DynamoDB always means DynamoDB Local: the
