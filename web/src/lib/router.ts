@@ -7,11 +7,9 @@
 // directly (deep link, refresh) has idx 0, and Back then falls back to Home.
 
 import { useEffect, useState } from "react";
-import { HAS_APPROVALS } from "../api";
 
 export type RouteId = "overview" | "secrets" | "clients" | "approvals" | "audit";
-const ALL: RouteId[] = ["overview", "secrets", "clients", "approvals", "audit"];
-export const ROUTES = ALL.filter((id) => id !== "approvals" || HAS_APPROVALS);
+export const ROUTES: RouteId[] = ["overview", "secrets", "clients", "approvals", "audit"];
 
 const NAV_EVENT = "valet:nav";
 

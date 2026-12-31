@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/valettest"
 )
@@ -46,9 +47,6 @@ func TestDashboard(t *testing.T) {
 	// Sign in.
 	p.click(`//button[contains(., "GitHub")]`)
 	p.waitFor(`//h1[contains(., "Welcome back")]`)
-	if p.sees(`//nav//a[contains(., "Approvals")]`) {
-		t.Error("the Approvals screen shows, but the API has no approvals yet")
-	}
 
 	// The first change asks for a passkey, and there is none yet.
 	p.click(`//nav//a[normalize-space()="Secrets"]`)
@@ -87,8 +85,25 @@ func TestDashboard(t *testing.T) {
 	p.click(button("Revoke"))
 	p.waitFor(`//td[normalize-space()="Revoked"]`)
 
+	// Approve a request that waits, with the passkey check from before.
+	waiting, err := srv.Approvals.Create(context.Background(), approval.Approval{
+		ClientID: "cli_x", ClientName: "laptop", SecretNames: []string{"GITHUB_TOKEN"}, Method: "DELETE",
+		Host: "api.github.com", Path: "/repos/me/app", Query: "force=1", Body: approval.Preview{Text: evilName, Size: 9000, Cut: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.click(`//nav//a[starts-with(normalize-space(), "Approvals")]`)
+	p.waitFor(`//td[contains(., "api.github.com/repos/me/app?force=1")]//pre[contains(., "<img src=x")]`)
+	p.waitFor(`//*[@role="note"][contains(., "9,000 bytes")]`)
+	p.click(button("Approve"))
+	p.until("the approval is stored", func() bool {
+		a, err := srv.Approvals.Get(context.Background(), "cli_x", waiting.ID)
+		return err == nil && a.Status == approval.Approved
+	})
+
 	// Names are shown as text, never as HTML (D6).
-	err := srv.Audit.Write(context.Background(), audit.Entry{
+	err = srv.Audit.Write(context.Background(), audit.Entry{
 		ID: "req_1", Time: time.Now(), ClientID: "cli_x", ClientName: evilName, Method: "GET",
 		Host: "api.github.com", Path: "/" + evilName, Decision: "allowed",
 	})

@@ -118,6 +118,10 @@ let approvals: Approval[] = [
     method: "POST",
     host: "api.github.com",
     path: "/repos/example/app/issues",
+    query: "",
+    body: '{\n  "title": "Login fails on Safari",\n  "body": "Steps to reproduce: open the login page, then ..."\n}',
+    body_size: 104,
+    body_cut: false,
     status: "pending",
     created_at: ago(2),
     expires_at: ahead(13),
@@ -130,6 +134,7 @@ let approvals: Approval[] = [
     method: "POST",
     host: "api.github.com",
     path: "/repos/example/app/issues",
+    query: "", body: "", body_size: 104, body_cut: false,
     status: "used",
     created_at: ago(60 * 3),
     expires_at: ago(60 * 3 - 15),
@@ -142,6 +147,7 @@ let approvals: Approval[] = [
     method: "POST",
     host: "slack.com",
     path: "/api/chat.postMessage",
+    query: "", body: "", body_size: 58, body_cut: false,
     status: "denied",
     created_at: ago(60 * 26),
     expires_at: ago(60 * 26 - 15),
@@ -350,13 +356,13 @@ export function createMockApi(): AdminApi {
     },
     async approve(aid: string) {
       const a = must(approvals.find((x) => x.approval_id === aid), aid);
-      const next: Approval = { ...a, status: "approved" };
+      const next: Approval = { ...a, status: "approved", body: "" };
       approvals = approvals.map((x) => (x.approval_id === aid ? next : x));
       return delay(next);
     },
     async deny(aid: string) {
       const a = must(approvals.find((x) => x.approval_id === aid), aid);
-      const next: Approval = { ...a, status: "denied" };
+      const next: Approval = { ...a, status: "denied", body: "" };
       approvals = approvals.map((x) => (x.approval_id === aid ? next : x));
       return delay(next);
     },
