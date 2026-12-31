@@ -130,15 +130,15 @@ flowchart TB
   end
 
   subgraph what["What do they want"]
-    parse["Parse placeholders<br/>internal/placeholder"]
+    parse["Check the URL, parse placeholders<br/>internal/placeholder"]
     policy["Check policy<br/>internal/policy"]
     approval["Human approval if required<br/>internal/approval"]
   end
 
   subgraph doit["Do it safely"]
     audit["Audit: write the entry<br/>internal/audit"]
-    ssrf["SSRF guard<br/>internal/ssrf"]
     decrypt["Decrypt secret<br/>internal/vault"]
+    ssrf["Check the address and connect<br/>internal/ssrf"]
     forward["Inject, forward, redact<br/>internal/proxy"]
   end
 
@@ -147,7 +147,7 @@ flowchart TB
 
   req --> jwt --> revoke --> dpop --> rate
   rate --> parse --> policy --> approval
-  approval --> audit --> ssrf --> decrypt --> forward
+  approval --> audit --> decrypt --> ssrf --> forward
   forward <--> dest
   forward --> result
 ```
@@ -172,7 +172,7 @@ escaped for a URL or for JSON. Base64 is found inside a longer text, such as
 `base64("user:KEY")`, too (R1). Well-known key formats are replaced as well (R2). A
 compressed response is refused, because it cannot be scanned (R3).
 
-`internal/ssrf` is the only way out. It resolves the name itself, refuses the
+`internal/ssrf` is the only way to a destination. It resolves the name itself, refuses the
 host if any address is not public, and connects to the address it checked, so a
 DNS answer that changes in between has no effect. `proxy.New` accepts only this
 transport, and no setting switches it off. The URL is checked while the request
