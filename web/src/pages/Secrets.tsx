@@ -281,7 +281,7 @@ function RotateModal({ secret, onClose, onSaved }: { secret: SecretMeta; onClose
   return (
     <Modal
       title={`Rotate ${secret.name}`}
-      description="The old version is kept for 24 hours so you can roll back, then deleted."
+      description="Valet uses the new value from the next request on. It keeps the old one, encrypted, for 24 hours and then deletes it."
       onClose={onClose}
       footer={
         <>
