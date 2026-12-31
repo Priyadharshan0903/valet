@@ -14,8 +14,15 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/policy"
+	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
+
+type nobody struct{}
+
+func (nobody) Authenticate(*http.Request) (auth.Client, error) {
+	return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "")
+}
 
 type scopeAuth struct{ scope policy.Scope }
 
@@ -69,7 +76,7 @@ func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
 }
 
 func TestCatalogNeedsALogin(t *testing.T) {
-	h := New(auth.DenyAll{}, nil, slog.New(slog.DiscardHandler))
+	h := New(nobody{}, nil, slog.New(slog.DiscardHandler))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/catalog", nil))
 	if rec.Code != http.StatusUnauthorized {
