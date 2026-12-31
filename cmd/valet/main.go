@@ -16,12 +16,11 @@ import (
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 
-	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
-	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -67,11 +66,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	store, err := newStore(ctx, cfg)
+	db, err := newDynamoDB(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	a := &app{cfg: cfg, log: logger, keys: keys, store: store, auth: newAuthenticator(cfg, logger), transport: ssrf.New(ssrf.Config{Log: logger})}
+	a := newApp(cfg, logger, keys, db)
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
@@ -100,35 +99,21 @@ func newKeyProvider(ctx context.Context, cfg config.Config, logger *slog.Logger)
 	}
 }
 
-// newAuthenticator refuses every client unless the temporary dev client is on.
-func newAuthenticator(cfg config.Config, logger *slog.Logger) auth.Authenticator {
-	if cfg.DevClientToken == "" {
-		return auth.DenyAll{}
-	}
-	logger.Warn("the dev client is on: its token may use every secret")
-	return auth.NewDevClient(cfg.DevClientToken)
-}
-
-func newStore(ctx context.Context, cfg config.Config) (vault.SecretStore, error) {
-	switch cfg.Store {
-	case config.StoreMemory:
-		return vault.NewMemStore(), nil
-	case config.StoreDynamoDB:
-		if cfg.Env == config.EnvDev {
-			db := dynamo.NewLocal(cfg.DynamoDBEndpoint)
-			if err := dynamo.EnsureTables(ctx, db, vault.SecretsTable); err != nil {
-				return nil, fmt.Errorf("%w (is DynamoDB Local running? try make db-up)", err)
-			}
-			return vault.NewDynamoStore(db, vault.SecretsTable), nil
-		}
-		db, err := dynamo.New(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return vault.NewDynamoStore(db, vault.SecretsTable), nil
-	default:
+// newDynamoDB returns nil for the memory store.
+func newDynamoDB(ctx context.Context, cfg config.Config) (*dynamodb.Client, error) {
+	switch {
+	case cfg.Store == config.StoreMemory:
+		return nil, nil
+	case cfg.Store != config.StoreDynamoDB:
 		return nil, fmt.Errorf("unknown store %q", cfg.Store)
+	case cfg.Env != config.EnvDev:
+		return dynamo.New(ctx)
 	}
+	db := dynamo.NewLocal(cfg.DynamoDBEndpoint)
+	if err := dynamo.EnsureTables(ctx, db, tables...); err != nil {
+		return nil, fmt.Errorf("%w (is DynamoDB Local running? try make db-up)", err)
+	}
+	return db, nil
 }
 
 func serve(ctx context.Context, ln net.Listener, h http.Handler, logger *slog.Logger) error {

@@ -17,8 +17,10 @@ help: ## List targets
 dev: db-up ## Start DynamoDB Local and run Valet on it
 	$(DEV_ENV) VALET_STORE=dynamodb VALET_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go run ./cmd/valet
 
+# Without a fixed master key, nothing from an earlier run can be decrypted, not
+# even the token signing key, so start with an empty database.
 db-up: ## Start DynamoDB Local on 127.0.0.1:8000
-	docker compose up -d dynamodb
+	docker compose up -d $(if $(VALET_LOCAL_MASTER_KEY),,--force-recreate) dynamodb
 
 db-down: ## Stop DynamoDB Local (its data is in memory and is lost)
 	docker compose down
