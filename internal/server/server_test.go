@@ -1,0 +1,82 @@
+package server
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/Priyadharshan0903/valet/internal/config"
+	"github.com/Priyadharshan0903/valet/internal/vault"
+)
+
+func testServer(t *testing.T, cfg config.Config) http.Handler {
+	t.Helper()
+	keys, err := vault.NewEphemeralLocalKeyProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PublicURL = &url.URL{Scheme: "http", Host: "127.0.0.1:8787"}
+	return New(Options{Config: cfg, Log: slog.New(slog.DiscardHandler), Keys: keys}).Handler()
+}
+
+var localDev = config.Config{Env: config.EnvDev, Local: true}
+
+func TestRoutes(t *testing.T) {
+	h := testServer(t, localDev)
+
+	tests := []struct {
+		method, path string
+		wantStatus   int
+		wantBody     string
+	}{
+		{http.MethodGet, "/healthz", http.StatusOK, `{"status":"ok"}`},
+		{http.MethodHead, "/healthz", http.StatusOK, ""},
+		{http.MethodPost, "/healthz", http.StatusMethodNotAllowed, ""},
+		{http.MethodGet, "/nope", http.StatusNotFound, ""},
+		{http.MethodGet, "/v1/catalog", http.StatusUnauthorized, ""},
+		{http.MethodPost, "/v1/proxy", http.StatusUnauthorized, ""}, // no dev client: nobody gets in
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" {
+				if got := strings.TrimSpace(rec.Body.String()); got != tt.wantBody {
+					t.Fatalf("body = %q, want %q", got, tt.wantBody)
+				}
+				if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+					t.Fatalf("Content-Type = %q", ct)
+				}
+			}
+		})
+	}
+}
+
+func TestAdminIsMountedOnlyInLocalDev(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  config.Config
+		want int
+	}{
+		{"local dev", config.Config{Env: config.EnvDev, Local: true}, http.StatusOK},
+		{"dev on Lambda", config.Config{Env: config.EnvDev}, http.StatusNotFound},
+		{"prod", config.Config{Env: config.EnvProd, Local: true}, http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/cli/admin/secrets", nil)
+			r.Host = "127.0.0.1:8787"
+			rec := httptest.NewRecorder()
+			testServer(t, tt.cfg).ServeHTTP(rec, r)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
+			}
+		})
+	}
+}

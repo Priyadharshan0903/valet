@@ -21,6 +21,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
+	"github.com/Priyadharshan0903/valet/internal/server"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -70,13 +71,13 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	a := newApp(cfg, logger, keys, db)
+	srv := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db})
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return err
 	}
-	return serve(ctx, ln, a.routes(), logger)
+	return serve(ctx, ln, srv.Handler(), logger)
 }
 
 func newKeyProvider(ctx context.Context, cfg config.Config, logger *slog.Logger) (vault.KeyProvider, error) {
@@ -110,7 +111,7 @@ func newDynamoDB(ctx context.Context, cfg config.Config) (*dynamodb.Client, erro
 		return dynamo.New(ctx)
 	}
 	db := dynamo.NewLocal(cfg.DynamoDBEndpoint)
-	if err := dynamo.EnsureTables(ctx, db, tables...); err != nil {
+	if err := dynamo.EnsureTables(ctx, db, server.Tables...); err != nil {
 		return nil, fmt.Errorf("%w (is DynamoDB Local running? try make db-up)", err)
 	}
 	return db, nil
