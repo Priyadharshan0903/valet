@@ -36,3 +36,20 @@ variable "deletion_protection" {
   type        = bool
   default     = true
 }
+
+variable "github_client_id" {
+  description = "Client ID of your GitHub OAuth app. Leave it empty to run without the dashboard."
+  type        = string
+  default     = ""
+}
+
+variable "github_owner_id" {
+  description = "Your numeric GitHub user ID. Only this account can sign in to the dashboard."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = (var.github_owner_id > 0) == (var.github_client_id != "")
+    error_message = "Set github_client_id and github_owner_id together."
+  }
+}

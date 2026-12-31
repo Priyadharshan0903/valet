@@ -85,6 +85,25 @@ If `valetctl` gets `AWS refused the request`, the profile lacks
 `execute-api:Invoke`, or Valet runs in another region than `ap-south-1`. In that
 case set `VALET_AWS_REGION`.
 
+## Turn on the dashboard login
+
+1. On GitHub, make an OAuth app with the homepage `https://app.<domain>` and the
+   callback URL `https://api.<domain>/auth/github/callback`, and generate a client
+   secret.
+2. Store the secret in Parameter Store. `read` keeps it out of your shell history:
+
+   ```sh
+   read -rs SECRET
+   aws ssm put-parameter --region ap-south-1 --type SecureString \
+     --name /valet/github-client-secret --value "$SECRET"
+   unset SECRET
+   ```
+3. Set `github_client_id` and `github_owner_id` in `terraform.tfvars`, then plan and
+   apply. Your numeric ID is in `https://api.github.com/users/<your name>`.
+
+To change the secret later, run `put-parameter` with `--overwrite`, then deploy
+again so that Lambda reads it afresh.
+
 ## Update
 
 ```sh
@@ -124,9 +143,10 @@ The state bucket and the DNS records are yours to delete.
 | Part | Protection |
 |---|---|
 | `/cli/admin/*` | The gateway checks your AWS identity (IAM), and Valet checks that it did |
+| `/admin/*` | Valet checks your GitHub login, the exact origin of the dashboard and a CSRF token |
 | `/v1/*` | Valet checks the client's token and DPoP proof |
 | KMS key | Only Valet's role can decrypt, and only with the context `app=valet` |
-| Lambda role | Only the DynamoDB calls listed per table in `tables.json`, and its own log group |
+| Lambda role | Only the DynamoDB calls listed per table in `tables.json`, its own log group and one Parameter Store value |
 | Default `execute-api` address | Off, so the custom domain is the only way in |
 | Gateway logs | No headers, query strings or bodies |
 
