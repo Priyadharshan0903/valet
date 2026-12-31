@@ -1,0 +1,442 @@
+[
+  {
+    "name": "getSession",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/session",
+        "answer": {
+          "github_login": "octocat",
+          "github_id": 1,
+          "csrf_token": "TESTONLY"
+        }
+      }
+    ]
+  },
+  {
+    "name": "addPasskey",
+    "calls": [
+      {
+        "method": "POST",
+        "path": "/admin/passkeys/options",
+        "body": {
+          "code": "CODE"
+        },
+        "answer": "ANY"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/passkeys",
+        "body": {
+          "name": "Laptop",
+          "credential": "CREDENTIAL"
+        },
+        "answer": {
+          "id": "AAAA",
+          "name": "Laptop",
+          "created_at": "2026-01-02T03:04:05Z"
+        }
+      }
+    ]
+  },
+  {
+    "name": "checkPasskey",
+    "calls": [
+      {
+        "method": "POST",
+        "path": "/admin/passkeys/check/options",
+        "answer": "ANY"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/passkeys/check",
+        "body": {
+          "credential": "CREDENTIAL"
+        },
+        "answer": null
+      }
+    ]
+  },
+  {
+    "name": "listPasskeys",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/passkeys",
+        "answer": [
+          {
+            "id": "AAAA",
+            "name": "Laptop",
+            "created_at": "2026-01-02T03:04:05Z",
+            "last_used_at": "2026-01-02T03:04:05Z"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "putSecret",
+    "calls": [
+      {
+        "method": "PUT",
+        "path": "/admin/secrets/GITHUB_TOKEN",
+        "body": {
+          "value": "ghp_TESTONLY",
+          "policy": {
+            "allowed_hosts": [
+              "api.github.com"
+            ],
+            "allowed_routes": [
+              "GET /user"
+            ],
+            "allowed_in": [
+              "headers"
+            ],
+            "approval_routes": []
+          }
+        },
+        "answer": {
+          "name": "GITHUB_TOKEN",
+          "fingerprint": "TEST",
+          "version": 1,
+          "policy": {
+            "allowed_hosts": [
+              "api.github.com"
+            ],
+            "allowed_routes": [
+              "GET /user"
+            ],
+            "allowed_in": [
+              "headers"
+            ],
+            "approval_routes": []
+          },
+          "created_at": "2026-01-02T03:04:05Z",
+          "rotated_at": null,
+          "last_used_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "rotateSecret",
+    "calls": [
+      {
+        "method": "PUT",
+        "path": "/admin/secrets/GITHUB_TOKEN",
+        "body": {
+          "value": "ghp_TESTONLY2"
+        },
+        "answer": {
+          "name": "GITHUB_TOKEN",
+          "fingerprint": "TEST",
+          "version": 1,
+          "policy": {
+            "allowed_hosts": [
+              "api.github.com"
+            ],
+            "allowed_routes": [
+              "GET /user"
+            ],
+            "allowed_in": [
+              "headers"
+            ],
+            "approval_routes": []
+          },
+          "created_at": "2026-01-02T03:04:05Z",
+          "rotated_at": "2026-01-02T03:04:05Z",
+          "last_used_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "updatePolicy",
+    "calls": [
+      {
+        "method": "PATCH",
+        "path": "/admin/secrets/GITHUB_TOKEN/policy",
+        "body": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "allowed_routes": [
+            "GET /user"
+          ],
+          "allowed_in": [
+            "headers"
+          ],
+          "approval_routes": []
+        },
+        "answer": {
+          "name": "GITHUB_TOKEN",
+          "fingerprint": "TEST",
+          "version": 1,
+          "policy": {
+            "allowed_hosts": [
+              "api.github.com"
+            ],
+            "allowed_routes": [
+              "GET /user"
+            ],
+            "allowed_in": [
+              "headers"
+            ],
+            "approval_routes": []
+          },
+          "created_at": "2026-01-02T03:04:05Z",
+          "rotated_at": null,
+          "last_used_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "listSecrets",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/secrets",
+        "answer": [
+          {
+            "name": "GITHUB_TOKEN",
+            "fingerprint": "TEST",
+            "version": 1,
+            "policy": {
+              "allowed_hosts": [
+                "api.github.com"
+              ],
+              "allowed_routes": [
+                "GET /user"
+              ],
+              "allowed_in": [
+                "headers"
+              ],
+              "approval_routes": []
+            },
+            "created_at": "2026-01-02T03:04:05Z",
+            "rotated_at": null,
+            "last_used_at": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "createClient",
+    "calls": [
+      {
+        "method": "POST",
+        "path": "/admin/clients",
+        "body": {
+          "name": "laptop",
+          "public_jwk": {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+          },
+          "scope": {
+            "secrets": [
+              "GITHUB_TOKEN"
+            ],
+            "routes": [
+              "GET /user"
+            ],
+            "rate_limit_per_min": 60
+          }
+        },
+        "answer": {
+          "client_id": "cli_kPrK_qmxVWaYVA9w",
+          "name": "laptop",
+          "jkt": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
+          "scope": {
+            "secrets": [
+              "GITHUB_TOKEN"
+            ],
+            "routes": [
+              "GET /user"
+            ],
+            "rate_limit_per_min": 60
+          },
+          "status": "active",
+          "token_version": 1,
+          "created_at": "2026-01-02T03:04:05Z",
+          "last_seen_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "updateScope",
+    "calls": [
+      {
+        "method": "PATCH",
+        "path": "/admin/clients/cli_kPrK_qmxVWaYVA9w/scope",
+        "body": {
+          "secrets": [
+            "GITHUB_TOKEN"
+          ],
+          "routes": [
+            "GET /user"
+          ],
+          "rate_limit_per_min": 60
+        },
+        "answer": {
+          "client_id": "cli_kPrK_qmxVWaYVA9w",
+          "name": "laptop",
+          "jkt": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
+          "scope": {
+            "secrets": [
+              "GITHUB_TOKEN"
+            ],
+            "routes": [
+              "GET /user"
+            ],
+            "rate_limit_per_min": 60
+          },
+          "status": "active",
+          "token_version": 1,
+          "created_at": "2026-01-02T03:04:05Z",
+          "last_seen_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "revokeClient",
+    "calls": [
+      {
+        "method": "POST",
+        "path": "/admin/clients/cli_kPrK_qmxVWaYVA9w/revoke",
+        "answer": {
+          "client_id": "cli_kPrK_qmxVWaYVA9w",
+          "name": "laptop",
+          "jkt": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
+          "scope": {
+            "secrets": [
+              "GITHUB_TOKEN"
+            ],
+            "routes": [
+              "GET /user"
+            ],
+            "rate_limit_per_min": 60
+          },
+          "status": "disabled",
+          "token_version": 1,
+          "created_at": "2026-01-02T03:04:05Z",
+          "last_seen_at": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "listClients",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/clients",
+        "answer": [
+          {
+            "client_id": "cli_kPrK_qmxVWaYVA9w",
+            "name": "laptop",
+            "jkt": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
+            "scope": {
+              "secrets": [
+                "GITHUB_TOKEN"
+              ],
+              "routes": [
+                "GET /user"
+              ],
+              "rate_limit_per_min": 60
+            },
+            "status": "active",
+            "token_version": 1,
+            "created_at": "2026-01-02T03:04:05Z",
+            "last_seen_at": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "listAudit",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/audit?client_id=cli_kPrK_qmxVWaYVA9w&secret=GITHUB_TOKEN&decision=allowed&day=2026-01-02&q=user&limit=5&tz=Asia%2FKolkata",
+        "answer": {
+          "items": [
+            {
+              "id": "req_1",
+              "ts": "2026-01-02T03:04:05Z",
+              "client_id": "cli_kPrK_qmxVWaYVA9w",
+              "client_name": "laptop",
+              "secret_names": [
+                "GITHUB_TOKEN"
+              ],
+              "method": "GET",
+              "host": "api.github.com",
+              "path": "/user",
+              "decision": "allowed",
+              "upstream_status": 200,
+              "latency_ms": 12,
+              "source_ip": "192.0.2.1"
+            }
+          ],
+          "next_cursor": null,
+          "total": 1
+        }
+      }
+    ]
+  },
+  {
+    "name": "auditSummary",
+    "calls": [
+      {
+        "method": "GET",
+        "path": "/admin/audit/summary?client_id=cli_kPrK_qmxVWaYVA9w&secret=GITHUB_TOKEN&tz=Asia%2FKolkata",
+        "answer": {
+          "total": 1,
+          "allowed": 1,
+          "denied": 0,
+          "pending": 0,
+          "days": [
+            {
+              "day": "2026-01-02",
+              "total": 1,
+              "denied": 0
+            }
+          ],
+          "hours": [
+            {
+              "weekday": 4,
+              "hour": 3,
+              "total": 1,
+              "denied": 0
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "deleteSecret",
+    "calls": [
+      {
+        "method": "DELETE",
+        "path": "/admin/secrets/GITHUB_TOKEN",
+        "answer": null
+      }
+    ]
+  },
+  {
+    "name": "logout",
+    "calls": [
+      {
+        "method": "POST",
+        "path": "/auth/logout",
+        "answer": null
+      }
+    ]
+  }
+]
