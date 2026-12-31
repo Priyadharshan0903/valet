@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
@@ -189,6 +190,7 @@ func TestNeverFallsBackToTheDestination(t *testing.T) {
 		wantCode   string
 	}{
 		{"refused", &valet.Error{Status: 403, Code: "route_not_allowed", Detail: "no"}, 403, "route_not_allowed"},
+		{"rate limited", &valet.Error{Status: 429, Code: "rate_limited", RetryAfter: 9 * time.Second}, 429, "rate_limited"},
 		{"down", errors.New("connection refused"), 502, "valet_unreachable"},
 		{"refused with a bad status", &valet.Error{Status: 200, Code: "odd"}, 400, "odd"},
 	}
@@ -199,6 +201,9 @@ func TestNeverFallsBackToTheDestination(t *testing.T) {
 			resp, body := f.do(t, "GET", "https://example.com/", "", "Authorization", placeholderHeader)
 			if resp.StatusCode != tt.wantStatus || resp.Header.Get("Valet-Error") != tt.wantCode || !strings.Contains(body, `"code":"`+tt.wantCode+`"`) {
 				t.Errorf("the command got %d %v %s", resp.StatusCode, resp.Header, body)
+			}
+			if got := resp.Header.Get("Retry-After"); (got == "9") != (tt.wantStatus == 429) {
+				t.Errorf("Retry-After = %q", got)
 			}
 			if len(f.realCalls) != 0 {
 				t.Error("the destination was called directly")
