@@ -267,13 +267,16 @@ func TestEchoedKeysAreRedacted(t *testing.T) {
 		w.Header().Set("Location", "https://api.github.com/next?token="+key)
 		_, _ = io.WriteString(w, "plain "+key+" base64 "+base64.StdEncoding.EncodeToString([]byte("user:"+key)))
 	})
-	out := f.ok(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")})
-	all := out.Body + strings.Join(out.Headers["X-Echo"], "") + strings.Join(out.Headers["Location"], "")
-	if strings.Contains(all, "TESTONLY") || strings.Contains(all, base64.StdEncoding.EncodeToString([]byte("user:" + githubKey))[8:20]) {
-		t.Fatalf("the key came back: %+v", out)
-	}
-	if !strings.Contains(out.Body, "plain "+Redacted) {
-		t.Fatalf("body = %q", out.Body)
+	// OPEN_KEY looks like no known key format, so only the value itself can find it.
+	for name, key := range map[string]string{"GITHUB_TOKEN": githubKey, "OPEN_KEY": openKey} {
+		out := f.ok(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer(name)})
+		all := out.Body + strings.Join(out.Headers["X-Echo"], "") + strings.Join(out.Headers["Location"], "")
+		if strings.Contains(all, "TESTONLY") || strings.Contains(all, base64.StdEncoding.EncodeToString([]byte("user:" + key))[8:20]) {
+			t.Errorf("%s came back: %+v", name, out)
+		}
+		if !strings.Contains(out.Body, "plain "+Redacted) {
+			t.Errorf("%s: body = %q", name, out.Body)
+		}
 	}
 }
 
