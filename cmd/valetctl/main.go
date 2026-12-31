@@ -56,7 +56,7 @@ type cli struct {
 
 	// readHidden reads a line without showing it. It is nil when stdin is not a
 	// terminal.
-	readHidden func() ([]byte, error)
+	readHidden func(context.Context) ([]byte, error)
 
 	poll time.Duration // how often "audit tail --follow" looks, 0 for the default
 }
@@ -74,8 +74,8 @@ func main() {
 	defer stop()
 
 	c := &cli{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, env: os.Environ()}
-	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
-		c.readHidden = func() ([]byte, error) { return term.ReadPassword(fd) }
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		c.readHidden = func(ctx context.Context) ([]byte, error) { return readHidden(ctx, os.Stdin) }
 	}
 	code := c.run(ctx, os.Args[1:])
 	stop()

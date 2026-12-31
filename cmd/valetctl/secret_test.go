@@ -164,7 +164,7 @@ func TestReadValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := (&cli{stdin: strings.NewReader(tt.stdin)}).readValue("A")
+			got, err := (&cli{stdin: strings.NewReader(tt.stdin)}).readValue(t.Context(), "A")
 			if err != nil || string(got) != tt.want {
 				t.Fatalf("got %q, err %v; want %q", got, err, tt.want)
 			}
@@ -175,9 +175,9 @@ func TestReadValue(t *testing.T) {
 	var prompt bytes.Buffer
 	c := &cli{
 		stdin: strings.NewReader("wrong"), stderr: &prompt,
-		readHidden: func() ([]byte, error) { return []byte(fakeValue), nil },
+		readHidden: func(context.Context) ([]byte, error) { return []byte(fakeValue), nil },
 	}
-	got, err := c.readValue("GITHUB_TOKEN")
+	got, err := c.readValue(t.Context(), "GITHUB_TOKEN")
 	if err != nil || string(got) != fakeValue {
 		t.Fatalf("got %q, err %v", got, err)
 	}
