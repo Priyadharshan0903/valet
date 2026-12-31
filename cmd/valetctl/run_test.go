@@ -4,27 +4,34 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Priyadharshan0903/valet/internal/valettest"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 func TestRunCommand(t *testing.T) {
-	const token = "dev-TESTONLY-token-000000000000000000"
-	valet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"status":401,"code":"invalid_token","title":"Unauthorized","detail":"A valid access token is required."}`))
-			return
+	srv := valettest.Start(t, func(http.ResponseWriter, *http.Request) {})
+	home := t.TempDir()
+	addKey := func(name string, register bool) {
+		t.Helper()
+		key, err := valet.GenerateKey()
+		if err != nil {
+			t.Fatal(err)
 		}
-		_, _ = w.Write([]byte(`[{"name":"GITHUB_TOKEN","placeholder":"{{secret:GITHUB_TOKEN}}","allowed_hosts":["api.github.com"],"allowed_routes":[],"allowed_in":["headers"],"example":""}]`))
-	}))
-	defer valet.Close()
-
-	run := func(token string, args ...string) (int, string, string) {
+		if err := key.Save(filepath.Join(home, ".config", "valet", name+".key")); err != nil {
+			t.Fatal(err)
+		}
+		if register {
+			srv.Register(t, name, key.Public())
+		}
+	}
+	run := func(args ...string) (int, string, string) {
 		var out, errOut bytes.Buffer
-		env := map[string]string{"VALET_URL": valet.URL, "VALET_DEV_CLIENT_TOKEN": token, "PATH": os.Getenv("PATH")}
+		env := map[string]string{"VALET_URL": srv.URL, "HOME": home, "PATH": os.Getenv("PATH")}
 		c := &cli{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(k string) string { return env[k] }}
 		for k, v := range env {
 			c.env = append(c.env, k+"="+v)
@@ -32,27 +39,27 @@ func TestRunCommand(t *testing.T) {
 		code := c.run(context.Background(), append([]string{"run"}, args...))
 		return code, out.String(), errOut.String()
 	}
+	check := func(name string, wantCode int, wantErr string, args ...string) {
+		t.Helper()
+		if code, _, errOut := run(args...); code != wantCode || !strings.Contains(errOut, wantErr) {
+			t.Errorf("%s: exit %d, stderr %q; want exit %d with %q", name, code, errOut, wantCode, wantErr)
+		}
+	}
 
-	code, out, errOut := run(token, "--", "sh", "-c", "env; exit 5")
+	check("no command", 2, "needs a command")
+	check("no key", 1, "valetctl client create", "--", "true")
+
+	addKey("laptop", true)
+	code, out, errOut := run("--", "sh", "-c", "env; exit 5")
 	if code != 5 || !strings.Contains(out, "GITHUB_TOKEN={{secret:GITHUB_TOKEN}}") || strings.Contains(out, "VALET_") {
 		t.Errorf("exit %d, output %s, stderr %s; want exit 5 and only placeholders", code, out, errOut)
 	}
-	if code, _, _ := run(token, "--", "sh", "-c", "exit 0"); code != 0 {
-		t.Errorf("exit %d, want 0", code)
-	}
-	for _, tt := range []struct {
-		name, token string
-		args        []string
-		wantCode    int
-		wantErr     string
-	}{
-		{"no command", token, nil, 2, "needs a command"},
-		{"no token", "", []string{"--", "true"}, 1, "VALET_DEV_CLIENT_TOKEN"},
-		{"wrong token", "wrong", []string{"--", "true"}, 1, "invalid_token"},
-		{"command not found", token, []string{"--", "no-such-command-TESTONLY"}, 127, "cannot start"},
-	} {
-		if code, _, errOut := run(tt.token, tt.args...); code != tt.wantCode || !strings.Contains(errOut, tt.wantErr) {
-			t.Errorf("%s: exit %d, stderr %q; want exit %d with %q", tt.name, code, errOut, tt.wantCode, tt.wantErr)
-		}
-	}
+	check("command not found", 127, "cannot start", "--", "no-such-command-TESTONLY")
+
+	addKey("stranger", false)
+	check("several keys", 1, "--client: laptop, stranger", "--", "true")
+	check("a named client", 0, "", "--client", "laptop", "--", "true")
+	check("not registered", 1, "invalid_client", "--client", "stranger", "--", "true")
+	check("no such key", 1, "there is no key", "--client", "missing", "--", "true")
+	check("a path as the name", 1, "a client name uses", "--client", "../laptop", "--", "true")
 }

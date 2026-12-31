@@ -5,37 +5,25 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
-	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
-	"github.com/Priyadharshan0903/valet/internal/auth"
-	"github.com/Priyadharshan0903/valet/internal/catalog"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
-	"github.com/Priyadharshan0903/valet/internal/ssrf"
-	"github.com/Priyadharshan0903/valet/internal/vault"
-)
-
-const (
-	realKey  = "ghp_TESTONLY000000000000000000000000000"
-	devToken = "dev-TESTONLY-token-000000000000000000"
+	"github.com/Priyadharshan0903/valet/internal/valettest"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 // runShell runs a shell script as the command.
 func runShell(t *testing.T, b Broker, script string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"), "VALET_DEV_CLIENT_TOKEN=" + devToken, "GITHUB_TOKEN=" + realKey}
+	env := []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"), "VALET_URL=http://127.0.0.1:8787", "GITHUB_TOKEN=" + valettest.RealKey}
 	code, err := Run(context.Background(), Options{
 		Broker: b, Command: []string{"sh", "-c", script}, Env: env, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
 	})
@@ -45,51 +33,20 @@ func runShell(t *testing.T, b Broker, script string) (code int, stdout, stderr s
 	return code, out.String(), errOut.String()
 }
 
-type resolver struct{}
-
-func (resolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
-	return []netip.Addr{netip.MustParseAddr("140.82.112.6")}, nil
-}
-
-// startValet runs the real server handlers in front of a fake destination
-// called example.com. Only the last TCP step is redirected, so the SSRF guard
-// stays on.
-func startValet(t *testing.T, destination http.HandlerFunc) Broker {
+// startValet runs the real server and returns an SDK client for it.
+func startValet(t *testing.T, destination http.HandlerFunc) (*valettest.Server, *valet.Client) {
 	t.Helper()
-	keys, err := vault.NewEphemeralLocalKeyProvider()
+	srv := valettest.Start(t, destination)
+	key, err := valet.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := vault.NewSecrets(keys, vault.NewMemStore(), time.Now)
-	p, err := vault.Policy{AllowedHosts: []string{"example.com"}, AllowedRoutes: []string{"GET /user"}}.Checked()
+	srv.Register(t, "laptop", key.Public())
+	c, err := valet.New(srv.URL, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := secrets.Set(context.Background(), "GITHUB_TOKEN", []byte(realKey), &p); err != nil {
-		t.Fatal(err)
-	}
-
-	upstream := httptest.NewTLSServer(destination)
-	t.Cleanup(upstream.Close)
-	log := slog.New(slog.DiscardHandler)
-	guard := ssrf.New(ssrf.Config{
-		Log: log, Resolver: resolver{}, RootCAs: upstream.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, upstream.Listener.Addr().String())
-		},
-	})
-	login := auth.NewDevClient(devToken)
-	mux := http.NewServeMux()
-	mux.Handle("GET /v1/catalog", catalog.New(login, secrets, log))
-	mux.Handle("POST /v1/proxy", proxy.New(login, vault.NewOpener(secrets), guard, log))
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	b, err := NewDevBroker(srv.URL, devToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+	return srv, c
 }
 
 // The main promise: an unmodified curl uses the key without ever holding it.
@@ -98,7 +55,7 @@ func TestEndToEndWithCurl(t *testing.T) {
 		t.Skip("curl is not installed")
 	}
 	var got string
-	b := startValet(t, func(w http.ResponseWriter, r *http.Request) {
+	_, b := startValet(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get("Authorization")
 		_, _ = io.WriteString(w, "you sent "+got)
 	})
@@ -106,7 +63,7 @@ func TestEndToEndWithCurl(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	if got != "Bearer "+realKey {
+	if got != "Bearer "+valettest.RealKey {
 		t.Errorf("the destination got %q, want the real key", got)
 	}
 	if stdout != "you sent Bearer "+proxy.Redacted {
@@ -123,12 +80,21 @@ func TestEndToEndWithCurl(t *testing.T) {
 
 // E4: nothing that the command can see holds a key, a token or a private key.
 func TestCommandSeesNoCredentials(t *testing.T) {
-	b := startValet(t, func(http.ResponseWriter, *http.Request) {})
+	srv, b := startValet(t, func(http.ResponseWriter, *http.Request) {})
 	code, stdout, stderr := runShell(t, b, `env; echo "args: $0 $*"; d=$(dirname "$SSL_CERT_FILE"); ls -la "$d"; cat "$d"/*; stat -c %a "$d" 2>/dev/null || stat -f %Lp "$d"`)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	for _, bad := range []string{realKey, devToken, "TESTONLY", "VALET_", "PRIVATE KEY"} {
+	secrets := []string{valettest.RealKey, "TESTONLY", "VALET_", "PRIVATE KEY"}
+	for _, r := range srv.Requests() {
+		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP "); ok {
+			secrets = append(secrets, token)
+		}
+	}
+	if len(secrets) < 5 {
+		t.Fatal("no request with an access token was seen")
+	}
+	for _, bad := range secrets {
 		if strings.Contains(stdout, bad) {
 			t.Errorf("the command can see %q", bad)
 		}
@@ -224,36 +190,5 @@ func TestRunRefusesToStart(t *testing.T) {
 				t.Fatal("the command was started")
 			}
 		})
-	}
-}
-
-// E5
-func TestBrokerNeedsHTTPS(t *testing.T) {
-	for u, ok := range map[string]bool{"http://api.example.com": false, "http://127.0.0.1:8787": true, "https://api.example.com": true} {
-		if _, err := NewDevBroker(u, devToken); (err == nil) != ok {
-			t.Errorf("%s: err = %v, want ok = %v", u, err, ok)
-		}
-	}
-}
-
-func TestBrokerErrors(t *testing.T) {
-	status, body := 403, `{"status":403,"code":"route_not_allowed","title":"Forbidden"}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
-	}))
-	defer srv.Close()
-	b, err := NewDevBroker(srv.URL, devToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = b.Do(context.Background(), api.ProxyRequest{})
-	if r, ok := errors.AsType[*RejectedError](err); !ok || r.Problem.Code != "route_not_allowed" {
-		t.Errorf("err = %v, want a RejectedError", err)
-	}
-	status, body = 502, "<html>gateway</html>"
-	_, err = b.Do(context.Background(), api.ProxyRequest{})
-	if _, rejected := errors.AsType[*RejectedError](err); err == nil || rejected {
-		t.Errorf("err = %v, want a plain error for an answer that is not from Valet", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 // fakeBroker records what the helper sent to Valet.
@@ -29,7 +30,7 @@ func (b *fakeBroker) Catalog(context.Context) ([]api.CatalogEntry, error) {
 	return entries("GITHUB_TOKEN"), nil
 }
 
-func (b *fakeBroker) Do(_ context.Context, r api.ProxyRequest) (*api.ProxyResponse, error) {
+func (b *fakeBroker) Proxy(_ context.Context, r api.ProxyRequest) (*api.ProxyResponse, error) {
 	b.got = append(b.got, r)
 	return b.resp, b.err
 }
@@ -187,9 +188,9 @@ func TestNeverFallsBackToTheDestination(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"refused", &RejectedError{Problem: api.Problem{Status: 403, Code: "route_not_allowed", Detail: "no"}}, 403, "route_not_allowed"},
+		{"refused", &valet.Error{Status: 403, Code: "route_not_allowed", Detail: "no"}, 403, "route_not_allowed"},
 		{"down", errors.New("connection refused"), 502, "valet_unreachable"},
-		{"refused with a bad status", &RejectedError{Problem: api.Problem{Status: 200, Code: "odd"}}, 400, "odd"},
+		{"refused with a bad status", &valet.Error{Status: 200, Code: "odd"}, 400, "odd"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
