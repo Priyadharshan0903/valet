@@ -25,6 +25,11 @@ Secrets:
   secret policy NAME [flags]            change where a secret may be used
   secret delete NAME [--yes]            delete a secret
 
+Clients:
+  client create NAME --secrets A,B      make a key pair here and register the public key
+  client list                           list clients and what they may use
+  client revoke NAME                    cut a client off at once
+
 VALET_URL is the address of Valet (default http://127.0.0.1:8787).
 Run "valetctl secret set -h" to see the flags of a command.
 `
@@ -88,6 +93,8 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "run":
 		return c.runCommand(ctx, args[1:])
+	case "client":
+		return c.client(ctx, args[1:])
 	case "secret":
 		return c.secret(ctx, args[1:])
 	case "help", "-h", "-help", "--help":
