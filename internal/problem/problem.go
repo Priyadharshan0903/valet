@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 )
 
@@ -18,6 +19,8 @@ type Problem struct {
 	Code   string `json:"code"`
 	Title  string `json:"title"`
 	Detail string `json:"detail,omitzero"`
+
+	Header http.Header `json:"-"` // extra response headers, usually nil
 }
 
 func (p *Problem) Error() string { return p.Code + ": " + p.Detail }
@@ -28,6 +31,7 @@ func New(status int, code, detail string) *Problem {
 
 // Write sends p.
 func Write(w http.ResponseWriter, p *Problem) {
+	maps.Copy(w.Header(), p.Header)
 	w.Header().Set("Content-Type", ContentType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(p.Status)
