@@ -116,9 +116,9 @@ flowchart TB
   req(["POST /v1/proxy"])
 
   subgraph who["Who is asking: internal/auth"]
-    jwt["Verify access token"]:::planned
+    jwt["Verify access token"]
     dpop["Check DPoP proof"]:::planned
-    revoke["Check revocation"]:::planned
+    revoke["Check revocation"]
     rate["Rate limit"]:::planned
   end
 
@@ -144,8 +144,9 @@ flowchart TB
   forward --> audit
 ```
 
-Until phase 5, a temporary dev client stands in for the identity steps. It is on
-only when `VALET_DEV_CLIENT_TOKEN` is set in local dev.
+Nothing checks yet that the caller of `/v1` holds the client's private key, so
+access tokens count only when `VALET_ENV=dev`. DPoP closes that gap in phase 5b.
+Until then, `valetctl run` uses a temporary dev client.
 
 Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
 The admin API holds a `vault.Secrets`, which has no method that returns a value
@@ -163,6 +164,29 @@ DNS answer that changes in between has no effect. `proxy.New` accepts only this
 transport, and no setting switches it off. The URL is checked while the request
 is parsed. The addresses can only be checked at connect time, which is after the
 key was decrypted, but still before anything is sent.
+
+## Client identity
+
+Each client has its own Ed25519 key pair, made on its own machine by `valetctl
+client create`. Valet stores only the public key.
+
+```mermaid
+sequenceDiagram
+  participant C as Client (sdk/go)
+  participant V as POST /v1/token
+  participant D as DynamoDB
+
+  C->>C: sign an assertion, valid 60 s
+  C->>V: client_assertion
+  V->>D: get the client and its public key
+  V->>V: check signature, iss, sub, aud, exp
+  V->>D: conditional put of the jti (single use)
+  V-->>C: access token, 10 minutes, bound to the key
+```
+
+An access token names the client (`sub`), its key (`cnf.jkt`) and its
+`token_version` (`tv`). Valet reads the client again on every request, so a
+revoked client is cut off on its very next call.
 
 ## Secret storage
 
