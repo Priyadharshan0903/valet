@@ -380,7 +380,7 @@ Concept: envelope encryption.
 - [x] `vault.Seal` / `vault.Open` per S2 and S3 (`internal/vault/seal.go`; names must match `^[A-Z][A-Z0-9_]{0,63}$`)
 
 Issue 1a, storage:
-- [ ] DynamoDB `SecretStore`; `KMSKeyProvider`; CI runs the store tests against DynamoDB Local
+- [x] DynamoDB `SecretStore`; `KMSKeyProvider`; CI runs the store tests against DynamoDB Local
 
 Issue 1b, admin API and CLI:
 - [ ] `/cli/admin/secrets` handlers (section 6.2), including P8

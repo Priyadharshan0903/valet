@@ -144,11 +144,19 @@ AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_REGION=ap-south-1 \
 Any access key and region work against DynamoDB Local. Its data lives in
 memory, so `make db-down` wipes it.
 
+By default each run of Valet makes a new local master key, so secrets stored
+by an earlier run can no longer be decrypted. To keep them readable across
+restarts, set your own key first:
+
+```sh
+export VALET_LOCAL_MASTER_KEY=$(openssl rand -base64 32)
+```
+
 To run the pieces on their own:
 
 ```sh
 make db-up     # DynamoDB Local only
-make run       # Valet only
+make run       # Valet only, with secrets in memory (no Docker)
 make db-down   # stop DynamoDB Local
 ```
 
@@ -163,7 +171,8 @@ npm run dev    # http://localhost:5173, mock API by default
 ### Tests and checks
 
 ```sh
-make test      # all tests with the race detector
+make test      # all tests with the race detector (DynamoDB tests are skipped)
+make test-db   # the same, plus the DynamoDB tests (needs Docker)
 make check     # build, test, lint and vuln: everything CI runs
 make help      # list every target
 ```
@@ -177,6 +186,22 @@ make help      # list every target
 | `403` from `proxy.golang.org` | Set `GOPROXY`, private registry flow step 2. |
 | `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or pick another loopback port: `make run VALET_ADDR=127.0.0.1:8788`. |
 | `VALET_ENV is required` | You ran the binary directly. Use `make run`, which sets the dev variables. |
+
+### Settings
+
+Valet reads its settings from environment variables and refuses to start when
+one is missing or unsafe.
+
+| Variable | Values | Notes |
+|---|---|---|
+| `VALET_ENV` | `dev`, `prod` | Required |
+| `VALET_LOCAL` | `1`, `0` | `1` runs a plain HTTP server |
+| `VALET_ADDR` | `127.0.0.1:8787` | Loopback only |
+| `VALET_STORE` | `memory`, `dynamodb` | Defaults to `memory` in dev and `dynamodb` in prod. `memory` is refused in prod |
+| `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
+| `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
+| `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
+| `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
 ## License
 

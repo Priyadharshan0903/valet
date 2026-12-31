@@ -5,7 +5,7 @@ dev and as a Lambda behind API Gateway in AWS. The same `http.Handler` serves
 both. Design details are in [`PLAN.md`](../../PLAN.md) sections 3 to 8. The tables are
 described in [`data-model.md`](data-model.md).
 
-Solid boxes exist today (phase 0). Dashed boxes are planned.
+Solid boxes exist today. Dashed boxes are planned.
 
 ## Components
 
@@ -28,11 +28,11 @@ flowchart TB
   end
 
   localkp["LocalKeyProvider<br/>dev only"]
-  kmskp["KMS provider"]:::planned
+  kmskp["KMSKeyProvider"]
   mem["MemStore<br/>in memory"]
-  dynstore["DynamoDB store"]:::planned
+  dynstore["DynamoStore"]
 
-  kms["AWS KMS"]:::planned
+  kms["AWS KMS"]
   ddb[("DynamoDB Local in dev<br/>DynamoDB in AWS")]
 
   main --> config
@@ -118,6 +118,7 @@ sequenceDiagram
 | | Local (`make dev`) | AWS |
 |---|---|---|
 | Runtime | Host process on `127.0.0.1:8787` | Lambda (arm64) behind API Gateway |
-| Keys | `LocalKeyProvider` | KMS |
-| Store | `MemStore`, then DynamoDB Local in phase 1 | DynamoDB |
+| Keys | `LocalKeyProvider` | `KMSKeyProvider` |
+| Store | `DynamoStore` on DynamoDB Local (`make run` uses `MemStore`) | `DynamoStore` on DynamoDB |
+| Tables | Created at startup if missing | Owned by Terraform (phase 7) |
 | Logs | JSON on stderr | CloudWatch |
