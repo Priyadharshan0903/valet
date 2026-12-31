@@ -1,4 +1,4 @@
-# DynamoDB Local on http://localhost:8000. Data is in memory. See README.md.
+# DynamoDB Local on http://localhost:8000. Data is in memory. See docs/development.md.
 services:
   dynamodb:
     image: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:latest}
