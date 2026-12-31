@@ -17,12 +17,15 @@ flowchart TB
     main["main.go<br/>local server or Lambda"]
     routes["routes.go<br/>GET /healthz"]
     v1["/v1 client API<br/>token, catalog, proxy"]:::planned
-    adminapi["/admin API<br/>secrets, clients, audit"]:::planned
+    adminapi["internal/admin<br/>/cli/admin/secrets"]
   end
+
+  ctl["valetctl"]
 
   config["internal/config<br/>env vars, deny by default"]
 
   subgraph vault["internal/vault"]
+    secrets["Secrets<br/>create, rotate, list"]
     kp["KeyProvider"]
     ss["SecretStore"]
   end
@@ -41,7 +44,10 @@ flowchart TB
   routes --> adminapi
   v1 --> kp
   v1 --> ss
-  adminapi --> ss
+  ctl --> adminapi
+  adminapi --> secrets
+  secrets --> kp
+  secrets --> ss
   localkp -. implements .-> kp
   kmskp -. implements .-> kp
   mem -. implements .-> ss
@@ -52,6 +58,11 @@ flowchart TB
 
 `KeyProvider` and `SecretStore` are interfaces, so tests and local dev use
 fakes, and AWS uses KMS and DynamoDB, with no other code changing.
+
+`/cli/admin` has no login of its own. In AWS, API Gateway checks IAM in front
+of it. On a dev machine it is mounted only when `VALET_ENV=dev` and
+`VALET_LOCAL=1`, and it refuses any request that has an `Origin` header or a
+`Host` that is not loopback, so a web page cannot reach it.
 
 ## Proxy request pipeline
 

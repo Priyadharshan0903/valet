@@ -18,6 +18,7 @@ erDiagram
     bytes nonce "12 bytes"
     bytes encrypted_data_key
     int version
+    int revision "optimistic lock"
     string fingerprint "last 4 chars"
     map policy "hosts, routes, allowed_in, approval_routes"
     map previous_version "kept 24 h after rotation"
@@ -119,6 +120,9 @@ the request, and the audit write still happens.
 - **Reads are strongly consistent.** A deleted or rotated secret must stop
   working at once, so Valet never reads a stale replica. At this scale the
   extra read cost does not matter.
+- **Saves are conditional.** Each record has a `revision` that goes up on every
+  save, and a save fails if the stored one has moved on. Two changes at the same
+  moment cannot silently undo each other.
 - **`List` never fetches sealed values.** It uses a projection of the display
   fields, so a bug in the list handler has no ciphertext to leak.
 

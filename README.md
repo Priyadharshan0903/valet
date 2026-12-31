@@ -160,6 +160,24 @@ make run       # Valet only, with secrets in memory (no Docker)
 make db-down   # stop DynamoDB Local
 ```
 
+### Store a secret
+
+With `make dev` running in another terminal:
+
+```sh
+go install ./cmd/valetctl
+
+valetctl secret set GITHUB_TOKEN --host api.github.com   # asks for the value, hidden
+valetctl secret list                                     # never shows a value
+valetctl secret policy GITHUB_TOKEN --route "GET /user"  # limit it to one route
+valetctl secret set GITHUB_TOKEN                         # rotate it, same policy
+valetctl secret delete GITHUB_TOKEN
+```
+
+A script can pipe the value in instead. The value is never accepted as an
+argument, because it would stay in your shell history. `VALET_URL` points
+`valetctl` at another address, which must be `https` unless it is loopback.
+
 ### Dashboard
 
 ```sh

@@ -383,10 +383,10 @@ Issue 1a, storage:
 - [x] DynamoDB `SecretStore`; `KMSKeyProvider`; CI runs the store tests against DynamoDB Local
 
 Issue 1b, admin API and CLI:
-- [ ] `/cli/admin/secrets` handlers (section 6.2), including P8
-- [ ] `valetctl secret set NAME` (S4), `valetctl secret list` (names + fingerprints only), `valetctl secret policy`, `valetctl secret delete`
-- [ ] Rotation keeps `previous_version` for 24 h
-- [ ] Tests: round trip; tampered ciphertext fails; ciphertext moved to another name fails; no path returns the value (S1) (the first three are done for Seal/Open; S1 waits for valetctl and the store)
+- [x] `/cli/admin/secrets` handlers (section 6.2), including P8
+- [x] `valetctl secret set NAME` (S4), `valetctl secret list` (names + fingerprints only), `valetctl secret policy`, `valetctl secret delete`
+- [x] Rotation keeps `previous_version` for 24 h
+- [x] Tests: round trip; tampered ciphertext fails; ciphertext moved to another name fails; no path returns the value (S1)
 - **Done when:** a secret can be stored and listed, and nothing can read it back.
 
 ### Phase 2: Placeholders, policy, proxy
