@@ -1,0 +1,75 @@
+data "archive_file" "lambda" {
+  type             = "zip"
+  source_file      = "${path.module}/../bin/lambda/bootstrap" # from make build-lambda
+  output_path      = "${path.module}/../bin/lambda.zip"
+  output_file_mode = "0755"
+}
+
+resource "aws_lambda_function" "valet" {
+  function_name    = "valet"
+  description      = "Valet credential broker"
+  role             = aws_iam_role.lambda.arn
+  runtime          = "provided.al2023"
+  architectures    = ["arm64"]
+  handler          = "bootstrap"
+  filename         = data.archive_file.lambda.output_path
+  source_code_hash = data.archive_file.lambda.output_base64sha256
+  memory_size      = 512
+  timeout          = 29 # Valet itself stops after 25 s, and the gateway after 30 s
+
+  environment {
+    variables = {
+      VALET_ENV        = "prod"
+      VALET_KMS_KEY_ID = aws_kms_key.valet.arn
+      VALET_PUBLIC_URL = "https://${local.api_host}"
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.lambda, aws_iam_role_policy.lambda]
+}
+
+resource "aws_cloudwatch_log_group" "lambda" {
+  name              = "/aws/lambda/valet"
+  retention_in_days = 30
+}
+
+resource "aws_iam_role" "lambda" {
+  name               = "valet-lambda"
+  assume_role_policy = data.aws_iam_policy_document.assume.json
+}
+
+data "aws_iam_policy_document" "assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+# The role gets nothing for KMS here: the key's own policy allows it (kms.tf).
+resource "aws_iam_role_policy" "lambda" {
+  name   = "valet"
+  role   = aws_iam_role.lambda.id
+  policy = data.aws_iam_policy_document.lambda.json
+}
+
+data "aws_iam_policy_document" "lambda" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.lambda.arn}:*"]
+  }
+
+  # For each table, only the calls that the code makes.
+  dynamic "statement" {
+    for_each = local.tables
+    content {
+      actions = [for a in statement.value.actions : "dynamodb:${a}"]
+      resources = concat(
+        [aws_dynamodb_table.valet[statement.key].arn],
+        statement.value.index == null ? [] : ["${aws_dynamodb_table.valet[statement.key].arn}/index/${statement.value.index.name}"],
+      )
+    }
+  }
+}

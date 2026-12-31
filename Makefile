@@ -9,10 +9,10 @@ DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
 DYNAMODB_ENDPOINT := http://127.0.0.1:8000
 
-.PHONY: help dev db-up db-down run test test-db cover vet lint vuln build check
+.PHONY: help dev db-up db-down run test test-db cover vet lint vuln build build-lambda infra-check check
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 dev: db-up ## Start DynamoDB Local and run Valet on it
 	$(DEV_ENV) VALET_STORE=dynamodb VALET_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go run ./cmd/valet
@@ -50,5 +50,14 @@ vuln: ## Check dependencies and stdlib for known vulnerabilities
 
 build: ## Build binaries into bin/
 	go build -trimpath -o bin/ ./cmd/...
+
+build-lambda: ## Build bin/lambda/bootstrap for AWS Lambda (arm64)
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -ldflags="-s -w" -o bin/lambda/bootstrap ./cmd/valet
+
+infra-check: ## Check the Terraform files without touching AWS
+	terraform -chdir=infra fmt -check -recursive
+	terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
+	terraform -chdir=infra validate
+	terraform -chdir=infra test
 
 check: build test lint vuln ## Everything CI runs
