@@ -3,69 +3,77 @@
 The Valet API is one Go binary, `cmd/valet`. It runs as a local HTTP server in
 dev and as a Lambda behind API Gateway in AWS. The same `http.Handler` serves
 both. Design details are in [`PLAN.md`](../../PLAN.md) sections 3 to 8. The tables are
-described in [`data-model.md`](data-model.md).
-
-Solid boxes exist today. Dashed boxes are planned.
+described in [`data-model.md`](data-model.md), the API in
+[`openapi.yaml`](../openapi.yaml), and the threats in
+[`threat-model.md`](../threat-model.md).
 
 ## Components
 
 ```mermaid
 flowchart TB
-  classDef planned stroke-dasharray: 5 5,color:#777
+  run["valetctl run, sdk/go"]
+  ctl["valetctl secret, client, audit, passkey"]
+  web["Dashboard<br/>web/"]
 
-  subgraph entry["cmd/valet"]
-    main["main.go<br/>local server or Lambda"]
-    routes["routes.go<br/>GET /healthz"]
-    v1["internal/proxy<br/>POST /v1/proxy"]
-    cat["internal/catalog<br/>GET /v1/catalog"]
-    adminapi["internal/admin<br/>/cli/admin/secrets"]
+  subgraph api["cmd/valet: main.go, internal/server"]
+    auth["internal/auth<br/>access token, DPoP proof"]
+    proxy["internal/proxy<br/>/v1/proxy"]
+    cat["internal/catalog<br/>/v1/catalog"]
+    login["internal/login<br/>GitHub, sessions, passkeys"]
+    admin["internal/admin<br/>/admin and /cli/admin"]
   end
 
-  ctl["valetctl secret"]
-  run["valetctl run<br/>internal/runner"]
-
-  config["internal/config<br/>env vars, deny by default"]
+  subgraph core["Shared parts"]
+    clients["internal/clients"]
+    approval["internal/approval"]
+    audit["internal/audit"]
+    limit["internal/ratelimit"]
+  end
 
   subgraph vault["internal/vault"]
-    secrets["Secrets<br/>create, rotate, list"]
     opener["Opener<br/>the only way to a value"]
-    kp["KeyProvider"]
+    secrets["Secrets<br/>create, rotate, list"]
     ss["SecretStore"]
+    kp["KeyProvider"]
   end
 
-  localkp["LocalKeyProvider<br/>dev only"]
-  kmskp["KMSKeyProvider"]
-  mem["MemStore<br/>in memory"]
-  dynstore["DynamoStore"]
+  ddb[("DynamoDB<br/>or memory")]
+  kms["AWS KMS<br/>or a local dev key"]
+  ntfy["ntfy"]
+  github["GitHub login"]
+  dest(["Destination API"])
 
-  kms["AWS KMS"]
-  ddb[("DynamoDB Local in dev<br/>DynamoDB in AWS")]
-
-  main --> config
-  main --> routes
-  routes --> v1
-  routes --> cat
+  run --> auth
+  auth --> proxy
+  auth --> cat
+  web --> login
+  login --> admin
+  login --> github
+  ctl -- "IAM in AWS, loopback in dev" --> admin
+  auth --> clients
+  proxy --> limit
+  proxy --> approval
+  proxy --> audit
+  proxy --> opener
+  proxy -- "internal/ssrf" --> dest
+  approval -- internal/notify --> ntfy
   cat --> secrets
-  routes --> adminapi
-  v1 --> opener
-  opener --> kp
+  admin --> secrets
+  admin --> clients
+  admin --> approval
+  admin --> audit
   opener --> ss
-  ctl --> adminapi
-  run --> v1
-  run --> cat
-  adminapi --> secrets
-  secrets --> kp
+  opener --> kp
   secrets --> ss
-  localkp -. implements .-> kp
-  kmskp -. implements .-> kp
-  mem -. implements .-> ss
-  dynstore -. implements .-> ss
-  kmskp --> kms
-  dynstore --> ddb
+  secrets --> kp
+  core --> ddb
+  ss --> ddb
+  kp --> kms
 ```
 
 `KeyProvider` and `SecretStore` are interfaces, so tests and local dev use
-fakes, and AWS uses KMS and DynamoDB, with no other code changing.
+fakes, and AWS uses KMS and DynamoDB, with no other code changing. The other tables
+go through `internal/table`, which has a DynamoDB and an in-memory version too.
 
 `/cli/admin` has no login of its own. In AWS, API Gateway checks IAM in front
 of it, and Valet refuses a request that arrives without that identity. On a dev
@@ -112,8 +120,6 @@ the request with a `problem+json` error and writes an audit entry.
 
 ```mermaid
 flowchart TB
-  classDef planned stroke-dasharray: 5 5,color:#777
-
   req(["POST /v1/proxy"])
 
   subgraph who["Who is asking: internal/auth"]
@@ -126,7 +132,7 @@ flowchart TB
   subgraph what["What do they want"]
     parse["Parse placeholders<br/>internal/placeholder"]
     policy["Check policy<br/>internal/policy"]
-    approval["Human approval if required<br/>internal/approval"]:::planned
+    approval["Human approval if required<br/>internal/approval"]
   end
 
   subgraph doit["Do it safely"]
@@ -241,11 +247,50 @@ sequenceDiagram
   GitHub sends the browser back.
 - **A change** needs the exact `Origin` of the dashboard and the session's CSRF
   token. Reads change nothing, so they need neither.
-- **Without a passkey** the dashboard can read, and revoke a client. Every other
-  change is refused with `passkey_required` before the handler runs.
+- **Every other change also needs a passkey** used in the last 5 minutes in this
+  session. Without it the answer is `passkey_required`, before the handler runs. The
+  one change that does not is revoking a client, because in an emergency nothing should
+  slow that down.
+- **The first passkey** needs a code from `valetctl passkey enroll`, which works once
+  and for 10 minutes. So someone who takes over the GitHub account cannot add their
+  own passkey.
 
 The same handlers serve `/admin` and `/cli/admin`. Only the check in front of them
-differs.
+differs. Approvals and passkeys are the exception: `/cli/admin` cannot decide an
+approval, because an agent on the owner's machine could run `valetctl`.
+
+## Approvals
+
+A policy can mark routes that wait for the owner.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant V as POST /v1/proxy
+  participant O as Owner, dashboard
+
+  C->>V: request
+  V->>V: hash the whole request, save it as pending
+  V-->>O: push message with no secret and no body
+  V-->>C: 202 and an approval ID
+  loop until decided
+    C->>V: GET /v1/approvals/{id}
+  end
+  O->>V: approve, with a passkey
+  C->>V: the same request, with Valet-Approval: the ID
+  V->>V: same client, same hash, approved, not expired
+  V->>V: conditional update from approved to used
+  V-->>C: the answer
+```
+
+- **The hash covers everything that reaches the destination**: client, method, URL,
+  headers, body and secret names. Change one byte and the approval does not fit.
+- **It works once.** Of two copies sent at the same time, one changes the status to
+  `used` and the other is refused.
+- **The policy is checked again** on the second request, so an approval cannot outlive
+  a route that the owner has closed since.
+- **What the owner sees** has placeholders, never a key. A body that is long or not
+  text is shown as cut, with its size.
 
 ## Secret storage
 
