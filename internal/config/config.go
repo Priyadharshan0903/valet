@@ -1,5 +1,6 @@
 // Package config reads Valet's settings from the environment, denying by
-// default: VALET_ENV is required and the local key provider is dev only.
+// default: VALET_ENV is required, and the local key provider and the in-memory
+// store are dev only.
 package config
 
 import (
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 )
 
@@ -24,14 +26,24 @@ const (
 	KeyProviderKMS   KeyProviderKind = "kms"
 )
 
+type StoreKind string
+
+const (
+	StoreMemory   StoreKind = "memory" // dev only
+	StoreDynamoDB StoreKind = "dynamodb"
+)
+
 const LocalMasterKeySize = 32
 
 type Config struct {
-	Env            Env
-	Local          bool // plain HTTP server instead of Lambda
-	Addr           string
-	KeyProvider    KeyProviderKind
-	LocalMasterKey []byte // nil: ephemeral key per process; zeroed once the provider is built
+	Env              Env
+	Local            bool // plain HTTP server instead of Lambda
+	Addr             string
+	Store            StoreKind
+	DynamoDBEndpoint string // DynamoDB Local; empty in prod
+	KeyProvider      KeyProviderKind
+	KMSKeyID         string
+	LocalMasterKey   []byte // nil: ephemeral key per process; zeroed once the provider is built
 }
 
 // Load reads Config from the environment. VALET_ENV is required.
@@ -74,12 +86,19 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("VALET_ADDR must be a loopback IP and port, such as 127.0.0.1:8787, got %q", c.Addr)
 	}
 
+	if err := c.loadStore(get); err != nil {
+		return Config{}, err
+	}
+
 	kp := KeyProviderKind(get("VALET_KEY_PROVIDER"))
 	if kp == "" {
 		kp = KeyProviderKMS
 	}
 	switch kp {
 	case KeyProviderKMS:
+		if c.KMSKeyID = get("VALET_KMS_KEY_ID"); c.KMSKeyID == "" {
+			return Config{}, errors.New("VALET_KMS_KEY_ID is required with the KMS key provider")
+		}
 	case KeyProviderLocal:
 		if c.Env != EnvDev {
 			return Config{}, fmt.Errorf("the local key provider is dev only and is refused when VALET_ENV=%s", c.Env)
@@ -104,4 +123,51 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	return c, nil
+}
+
+// loadStore picks the store. In dev, DynamoDB always means DynamoDB Local: the
+// endpoint is required, so dev can never write to a real AWS account.
+func (c *Config) loadStore(get func(string) string) error {
+	c.Store = StoreKind(get("VALET_STORE"))
+	if c.Store == "" {
+		c.Store = StoreDynamoDB
+		if c.Env == EnvDev {
+			c.Store = StoreMemory
+		}
+	}
+	c.DynamoDBEndpoint = get("VALET_DYNAMODB_ENDPOINT")
+
+	switch c.Store {
+	case StoreMemory:
+		if c.Env != EnvDev {
+			return fmt.Errorf("the memory store is dev only and is refused when VALET_ENV=%s", c.Env)
+		}
+		if c.DynamoDBEndpoint != "" {
+			return errors.New("VALET_DYNAMODB_ENDPOINT is set but VALET_STORE is not dynamodb")
+		}
+	case StoreDynamoDB:
+		if c.Env != EnvDev {
+			if c.DynamoDBEndpoint != "" {
+				return fmt.Errorf("VALET_DYNAMODB_ENDPOINT is dev only and is refused when VALET_ENV=%s", c.Env)
+			}
+			return nil
+		}
+		if !isLoopbackURL(c.DynamoDBEndpoint) {
+			return fmt.Errorf("VALET_DYNAMODB_ENDPOINT must be a loopback URL, such as http://127.0.0.1:8000, got %q", c.DynamoDBEndpoint)
+		}
+	default:
+		return fmt.Errorf(`VALET_STORE must be "memory" or "dynamodb", got %q`, c.Store)
+	}
+	return nil
+}
+
+// isLoopbackURL accepts only http URLs whose host is a loopback IP. Hostnames
+// are refused, because DNS decides where they point.
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err == nil && ip.IsLoopback()
 }
