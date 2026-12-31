@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/Priyadharshan0903/valet/internal/admin"
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/awslambda"
@@ -20,6 +21,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
 	"github.com/Priyadharshan0903/valet/internal/login"
+	"github.com/Priyadharshan0903/valet/internal/notify"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
 	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
@@ -28,7 +30,7 @@ import (
 )
 
 // Tables lists every table, so that dev can create the missing ones.
-var Tables = []dynamo.Table{vault.SecretsTable, clients.Table, auth.AdminTable, auth.ReplayTable, auth.DenylistTable, audit.Table, ratelimit.Table}
+var Tables = []dynamo.Table{vault.SecretsTable, clients.Table, auth.AdminTable, auth.ReplayTable, auth.DenylistTable, audit.Table, ratelimit.Table, approval.Table}
 
 // Options is what a Server is built from.
 type Options struct {
@@ -44,6 +46,9 @@ type Options struct {
 	// ClientSecret returns the secret of the GitHub OAuth app. It is needed only
 	// if Config.Login is set.
 	ClientSecret func(context.Context) (string, error)
+
+	// NtfyTopic returns the address that alerts go to. nil means no alerts.
+	NtfyTopic func(context.Context) (string, error)
 
 	// GitHub is replaced in tests. The zero value is github.com.
 	GitHub login.GitHub
@@ -61,6 +66,9 @@ type Server struct {
 	Secrets *vault.Secrets
 	Clients *clients.Registry
 	Audit   *audit.Log
+
+	Approvals *approval.Store // nil without a dashboard
+	notify    *notify.Ntfy    // nil if the owner did not ask for alerts
 }
 
 func New(o Options) (*Server, error) {
@@ -116,6 +124,10 @@ func New(o Options) (*Server, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.Approvals = approval.New(table.New[approval.Approval](o.DB, approval.Table), table.New[approval.Open](o.DB, approval.Table), time.Now)
+		if o.NtfyTopic != nil {
+			s.notify = &notify.Ntfy{Topic: o.NtfyTopic, Dashboard: l.Dashboard, Transport: o.Transport}
+		}
 	}
 	return s, nil
 }
@@ -126,7 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.healthz)
 	api := admin.New(s.log, s.Secrets, s.Clients, s.Audit)
 	if s.login != nil {
-		dashboard := s.login.Handler(api.Handler(s.login.StepUp))
+		dashboard := s.login.Handler(api.Dashboard(s.login.StepUp, s.Approvals))
 		mux.Handle("/auth/", dashboard)
 		mux.Handle("/admin/", dashboard)
 	}
@@ -142,9 +154,17 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("POST /v1/token", s.tokens)
 	mux.Handle("GET /v1/catalog", catalog.New(s.tokens, s.limits, s.Secrets, s.log))
-	mux.Handle("POST /v1/proxy", proxy.New(proxy.Config{
+	through := proxy.Config{
 		Auth: s.tokens, Limits: s.limits, Secrets: vault.NewOpener(s.Secrets), Audit: s.Audit, Log: s.log, Transport: s.transport,
-	}))
+		Approvals: s.Approvals,
+	}
+	if s.notify != nil {
+		through.Waiting = s.notify.Waiting
+	}
+	mux.Handle("POST /v1/proxy", proxy.New(through))
+	if s.Approvals != nil {
+		mux.Handle("GET /v1/approvals/{id}", &approval.Handler{Auth: s.tokens, Limits: s.limits, Store: s.Approvals, Log: s.log})
+	}
 	return mux
 }
 
