@@ -166,11 +166,11 @@ Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
 The admin API holds a `vault.Secrets`, which has no method that returns a value
 (S1).
 
-The response is scanned before it goes back. Every form in which a used key
-could return is replaced: plain, URL-encoded, JSON-escaped, hex, and base64 at
-any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
-are replaced as well (R2). A compressed response is refused, because it cannot
-be scanned (R3).
+The response is scanned before it goes back. Every form in which a used key could
+return is replaced: plain, hex and base64, each also with any of its characters
+escaped for a URL or for JSON. Base64 is found inside a longer text, such as
+`base64("user:KEY")`, too (R1). Well-known key formats are replaced as well (R2). A
+compressed response is refused, because it cannot be scanned (R3).
 
 `internal/ssrf` is the only way out. It resolves the name itself, refuses the
 host if any address is not public, and connects to the address it checked, so a

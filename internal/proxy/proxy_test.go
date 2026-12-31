@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"io"
 	"log/slog"
@@ -84,7 +85,7 @@ func (login) Authenticate(r *http.Request) (auth.Client, error) {
 	if r.Header.Get("Authorization") != "DPoP "+testToken {
 		return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required.")
 	}
-	return auth.Client{ID: "cli_test", Name: "laptop", RateLimit: rateLimit, Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY"}}}, nil
+	return auth.Client{ID: "cli_test", Name: "laptop", RateLimit: rateLimit, Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY", "BIG"}}}, nil
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
@@ -288,6 +289,29 @@ func TestEchoedKeysAreRedacted(t *testing.T) {
 			t.Errorf("%s: body = %q", name, out.Body)
 		}
 	}
+}
+
+// A destination controls the names of its headers too, and old ones send Latin-1.
+func TestOddResponseHeaders(t *testing.T) {
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header()["X-"+hex.EncodeToString([]byte(openKey))] = []string{"1"}
+		w.Header().Set("X-City", "caf\xe9")
+	})
+	out := f.ok(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("OPEN_KEY")})
+	for name := range out.Headers {
+		if strings.Contains(strings.ToLower(name), hex.EncodeToString([]byte("TESTONLY"))) {
+			t.Errorf("the key came back in the name %s", name)
+		}
+	}
+	if got := out.Headers["X-City"]; len(got) != 1 || got[0] != "caf\uFFFD" {
+		t.Errorf("X-City = %q", got)
+	}
+}
+
+func TestManyPlaceholdersAreRefused(t *testing.T) {
+	f := newFixture(t, hello)
+	f.set("BIG", strings.Repeat("a", vault.MaxValueSize), vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"body"}})
+	f.refused(request{Method: "POST", URL: "https://example.com/x", Body: strings.Repeat("{{secret:BIG}}", 1000)}, 413, "request_too_large")
 }
 
 // R3: a compressed answer would hide the key from the scan.

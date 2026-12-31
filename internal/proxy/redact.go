@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json/jsontext"
-	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // Redacted replaces every secret found in a response.
@@ -48,26 +49,15 @@ func newRedactor(values map[string][]byte) *redactor {
 	return r
 }
 
-// htmlEscapes is how many JSON encoders write these three characters.
-var htmlEscapes = strings.NewReplacer("&", `\u0026`, "<", `\u003c`, ">", `\u003e`)
-
+// forms are the ways to write a value that change it as a whole. Escapes in JSON
+// and URLs change single characters, and escapedEnd reads those in every form.
 func forms(v []byte) [][]byte {
 	s := string(v)
 	out := [][]byte{[]byte(s)} // a copy, because the caller zeroes v before the response is here
 	add := func(form string) {
-		if form != s && !slices.ContainsFunc(out, func(f []byte) bool { return string(f) == form }) {
+		if !slices.ContainsFunc(out, func(f []byte) bool { return string(f) == form }) {
 			out = append(out, []byte(form))
 		}
-	}
-	if quoted, err := jsontext.AppendQuote(nil, v); err == nil {
-		q := string(quoted[1 : len(quoted)-1])
-		add(q)
-		add(strings.ReplaceAll(q, "/", `\/`))
-		add(htmlEscapes.Replace(q))
-	}
-	for _, e := range []string{url.QueryEscape(s), url.PathEscape(s), strings.ReplaceAll(url.QueryEscape(s), "+", "%20")} {
-		add(e)
-		add(lowerEscapes(e))
 	}
 	add(hex.EncodeToString(v))
 	add(strings.ToUpper(hex.EncodeToString(v)))
@@ -94,13 +84,110 @@ func base64Core(enc *base64.Encoding, v []byte, shift int) string {
 	return full[start:end]
 }
 
-var percentEscape = regexp.MustCompile(`%[0-9A-F]{2}`)
+// maxEscape is the longest escape: a JSON character that takes two of them.
+const maxEscape = 12
 
-func lowerEscapes(s string) string { return percentEscape.ReplaceAllStringFunc(s, strings.ToLower) }
+// replaceEscaped replaces form where some of its characters are escaped. An
+// encoder may escape any character, in upper or lower case, so listing the usual
+// ways to escape a value would miss some.
+//
+// A "%" can be a character of its own or start an escape. So this follows every
+// reading at the same time, in one pass over b.
+func replaceEscaped(b, form []byte) []byte {
+	type reading struct{ start, done int } // the first done bytes of form are b[start:here]
+	var next [maxEscape + 1][]reading      // the readings that go on at a later place in b
+	var out []byte
+	last := 0
+	seen := make([]int, len(form)) // where each done was handled last, plus one
+
+	for i := 0; i < len(b); i++ {
+		here := &next[i%len(next)]
+		if len(*here) == 0 && b[i] != form[0] && b[i] != '%' && b[i] != '\\' && b[i] != '+' {
+			continue
+		}
+		readings := append(*here, reading{start: i})
+		*here = readings[:0]
+		char, size := unescape(b[i:])
+
+		end := 0
+		for _, r := range readings {
+			if seen[r.done] == i+1 {
+				continue
+			}
+			seen[r.done] = i + 1
+			step := func(char []byte, size int) {
+				if end > 0 || size == 0 || !bytes.HasPrefix(form[r.done:], char) {
+					return
+				}
+				if r.done+len(char) == len(form) {
+					out = append(append(out, b[last:r.start]...), Redacted...)
+					end = i + size
+					return
+				}
+				to := &next[(i+size)%len(next)]
+				*to = append(*to, reading{r.start, r.done + len(char)})
+			}
+			step(b[i:i+1], 1)
+			step(char, size)
+		}
+		if end > 0 {
+			last, i = end, end-1
+			for j := range next {
+				next[j] = next[j][:0]
+			}
+		}
+	}
+	if last == 0 {
+		return b
+	}
+	return append(out, b[last:]...)
+}
+
+// unescape reads the URL or JSON escape that b starts with. size is 0 if there is
+// none.
+func unescape(b []byte) (char []byte, size int) {
+	switch {
+	case b[0] == '+':
+		return []byte(" "), 1
+	case b[0] == '%' && len(b) >= 3:
+		if n, err := strconv.ParseUint(string(b[1:3]), 16, 8); err == nil {
+			return []byte{byte(n)}, 3
+		}
+	case b[0] == '\\' && len(b) >= 2:
+		if i := strings.IndexByte(`"\/bfnrt`, b[1]); i >= 0 {
+			return []byte{"\"\\/\b\f\n\r\t"[i]}, 2
+		}
+		unit := func(b []byte) (rune, bool) {
+			if len(b) < 6 || b[0] != '\\' || b[1] != 'u' {
+				return 0, false
+			}
+			n, err := strconv.ParseUint(string(b[2:6]), 16, 16)
+			return rune(n), err == nil
+		}
+		r, ok := unit(b)
+		if !ok {
+			return nil, 0
+		}
+		if utf16.IsSurrogate(r) { // a character that takes two escapes
+			low, _ := unit(b[6:])
+			if r = utf16.DecodeRune(r, low); r == utf8.RuneError {
+				return nil, 0
+			}
+			return utf8.AppendRune(nil, r), 12
+		}
+		return utf8.AppendRune(nil, r), 6
+	}
+	return nil, 0
+}
 
 func (r *redactor) bytes(b []byte) []byte {
 	for _, f := range r.forms {
 		b = bytes.ReplaceAll(b, f, []byte(Redacted))
+	}
+	if bytes.ContainsAny(b, `%\+`) {
+		for _, f := range r.forms {
+			b = replaceEscaped(b, f)
+		}
 	}
 	for _, p := range tokenPatterns {
 		if slices.ContainsFunc(p.hints, func(h string) bool { return bytes.Contains(b, []byte(h)) }) {
@@ -111,3 +198,12 @@ func (r *redactor) bytes(b []byte) []byte {
 }
 
 func (r *redactor) string(s string) string { return string(r.bytes([]byte(s))) }
+
+// inName reports whether a header's name holds a secret. Go changes the case of
+// names, so the case is ignored.
+func (r *redactor) inName(name string) bool {
+	lower := strings.ToLower(name)
+	return r.string(name) != name || slices.ContainsFunc(r.forms, func(f []byte) bool {
+		return strings.Contains(lower, strings.ToLower(string(f)))
+	})
+}
