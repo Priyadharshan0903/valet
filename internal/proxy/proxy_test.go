@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -95,13 +96,7 @@ func (f *fixture) set(name, value string, p vault.Policy) {
 	}
 }
 
-type call struct {
-	Method       string            `json:"method"`
-	URL          string            `json:"url"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	Body         string            `json:"body,omitempty"`
-	BodyEncoding string            `json:"body_encoding,omitempty"`
-}
+type call = api.ProxyRequest
 
 func (f *fixture) send(c call) *httptest.ResponseRecorder {
 	f.t.Helper()
@@ -116,10 +111,10 @@ func (f *fixture) send(c call) *httptest.ResponseRecorder {
 	return rec
 }
 
-func (f *fixture) ok(c call) response {
+func (f *fixture) ok(c call) api.ProxyResponse {
 	f.t.Helper()
 	rec := f.send(c)
-	var out response
+	var out api.ProxyResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
 		f.t.Fatalf("status %d: %s (err %v)", rec.Code, rec.Body, err)
 	}
