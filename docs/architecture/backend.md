@@ -16,7 +16,7 @@ flowchart TB
   subgraph entry["cmd/valet"]
     main["main.go<br/>local server or Lambda"]
     routes["routes.go<br/>GET /healthz"]
-    v1["/v1 client API<br/>token, catalog, proxy"]:::planned
+    v1["internal/proxy<br/>POST /v1/proxy"]
     adminapi["internal/admin<br/>/cli/admin/secrets"]
   end
 
@@ -26,6 +26,7 @@ flowchart TB
 
   subgraph vault["internal/vault"]
     secrets["Secrets<br/>create, rotate, list"]
+    opener["Opener<br/>the only way to a value"]
     kp["KeyProvider"]
     ss["SecretStore"]
   end
@@ -42,8 +43,9 @@ flowchart TB
   main --> routes
   routes --> v1
   routes --> adminapi
-  v1 --> kp
-  v1 --> ss
+  v1 --> opener
+  opener --> kp
+  opener --> ss
   ctl --> adminapi
   adminapi --> secrets
   secrets --> kp
@@ -83,15 +85,15 @@ flowchart TB
   end
 
   subgraph what["What do they want"]
-    parse["Parse placeholders<br/>internal/placeholder"]:::planned
-    policy["Check policy<br/>internal/policy"]:::planned
+    parse["Parse placeholders<br/>internal/placeholder"]
+    policy["Check policy<br/>internal/policy"]
     approval["Human approval if required<br/>internal/approval"]:::planned
   end
 
   subgraph doit["Do it safely"]
     ssrf["SSRF guard<br/>internal/ssrf"]:::planned
-    decrypt["Decrypt secret<br/>internal/vault"]:::planned
-    forward["Inject, forward, redact<br/>internal/proxy"]:::planned
+    decrypt["Decrypt secret<br/>internal/vault"]
+    forward["Inject, forward, redact<br/>internal/proxy"]
   end
 
   audit["Audit<br/>internal/audit"]:::planned
@@ -103,6 +105,19 @@ flowchart TB
   forward <--> dest
   forward --> audit
 ```
+
+Until phase 5, a temporary dev client stands in for the identity steps. It is on
+only when `VALET_DEV_CLIENT_TOKEN` is set in local dev.
+
+Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
+The admin API holds a `vault.Secrets`, which has no method that returns a value
+(S1).
+
+The response is scanned before it goes back. Every form in which a used key
+could return is replaced: plain, URL-encoded, JSON-escaped, hex, and base64 at
+any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
+are replaced as well (R2). A compressed response is refused, because it cannot
+be scanned (R3).
 
 ## Secret storage
 

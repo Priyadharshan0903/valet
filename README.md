@@ -178,6 +178,30 @@ A script can pipe the value in instead. The value is never accepted as an
 argument, because it would stay in your shell history. `VALET_URL` points
 `valetctl` at another address, which must be `https` unless it is loopback.
 
+### Send a request through Valet
+
+Start Valet with a dev client token. This client is temporary and may use every
+secret, so it works only in local dev:
+
+```sh
+export VALET_DEV_CLIENT_TOKEN=$(openssl rand -hex 32)
+make dev
+```
+
+In another terminal with the same token:
+
+```sh
+curl -s http://127.0.0.1:8787/v1/proxy \
+  -H "Authorization: Bearer $VALET_DEV_CLIENT_TOKEN" \
+  -d '{
+    "method": "GET",
+    "url": "https://api.github.com/user",
+    "headers": {"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"}
+  }'
+```
+
+Valet swaps in the real key, calls GitHub and scrubs the answer.
+
 ### Dashboard
 
 ```sh
@@ -219,6 +243,7 @@ one is missing or unsafe.
 | `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
 | `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
 | `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
+| `VALET_DEV_CLIENT_TOKEN` | 32 characters or more | Local dev only. Turns on the temporary dev client |
 | `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
 ## License
