@@ -242,6 +242,17 @@ func TestReset(t *testing.T) {
 	s.enroll(k, s.code())
 }
 
+// A prompt that began with a passkey check must not add the first passkey after a
+// reset. That needs a code.
+func TestResetEndsOpenPrompts(t *testing.T) {
+	s, k := newSession(t), newKey(t)
+	s.enroll(k, s.code())
+	s.want(s.check(k), 204, "")
+	open := s.options("/admin/passkeys/options", m{})
+	s.login.OwnerCLI().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("DELETE", "/passkeys", nil))
+	s.want(s.post("/admin/passkeys", m{"name": "thief", "credential": newKey(t).Create(t, open)}), 403, "enroll_code_required")
+}
+
 // The commands of valetctl must not exist under /admin.
 func TestEnrollCodeIsNotForTheDashboard(t *testing.T) {
 	s := newSession(t)
