@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/admin"
+	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -32,7 +34,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f := &fixture{t: t}
 	log := slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	api := admin.New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now))
+	api := admin.New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
+		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now))
 	srv := httptest.NewServer(admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL

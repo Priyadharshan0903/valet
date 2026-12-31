@@ -7,15 +7,17 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
-	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -23,17 +25,20 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-func testApp(t *testing.T) *app {
+func testApp(t *testing.T, cfg config.Config) *app {
 	t.Helper()
 	keys, err := vault.NewEphemeralLocalKeyProvider()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore(), auth: auth.DenyAll{}, transport: ssrf.New(ssrf.Config{Log: discardLogger()})}
+	cfg.PublicURL = &url.URL{Scheme: "http", Host: "127.0.0.1:8787"}
+	return newApp(cfg, discardLogger(), keys, nil)
 }
 
+var localDev = config.Config{Env: config.EnvDev, Local: true}
+
 func TestRoutes(t *testing.T) {
-	h := testApp(t).routes()
+	h := testApp(t, localDev).routes()
 
 	tests := []struct {
 		method, path string
@@ -78,12 +83,10 @@ func TestAdminIsMountedOnlyInLocalDev(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := testApp(t)
-			a.cfg = tt.cfg
 			r := httptest.NewRequest(http.MethodGet, "/cli/admin/secrets", nil)
 			r.Host = "127.0.0.1:8787"
 			rec := httptest.NewRecorder()
-			a.routes().ServeHTTP(rec, r)
+			testApp(t, tt.cfg).routes().ServeHTTP(rec, r)
 			if rec.Code != tt.want {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -116,17 +119,22 @@ func TestRunRefusesLambdaMode(t *testing.T) {
 	}
 }
 
-// Dev creates the table itself, and doing it again on a restart is harmless.
-func TestNewStoreCreatesTheTableInDev(t *testing.T) {
-	dynamotest.Client(t)
+// Dev creates the tables itself, and doing it again on a restart is harmless.
+func TestDevCreatesTheTables(t *testing.T) {
+	db := dynamotest.Client(t)
 	cfg := config.Config{Env: config.EnvDev, Store: config.StoreDynamoDB, DynamoDBEndpoint: os.Getenv(dynamotest.EndpointVar)}
 	for range 2 {
-		store, err := newStore(context.Background(), cfg)
-		if err != nil {
+		if _, err := newDynamoDB(context.Background(), cfg); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.List(context.Background()); err != nil {
-			t.Fatal(err)
+	}
+	out, err := db.ListTables(context.Background(), &dynamodb.ListTablesInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range tables {
+		if !slices.Contains(out.TableNames, want.Name) {
+			t.Errorf("table %s was not created", want.Name)
 		}
 	}
 }
@@ -137,7 +145,7 @@ func TestServeAnswersAndShutsDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	handler := testApp(t).routes()
+	handler := testApp(t, localDev).routes()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
