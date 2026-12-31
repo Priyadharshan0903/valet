@@ -1,0 +1,30 @@
+name: infra
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "infra/**"
+      - "Makefile"
+      - ".github/workflows/infra.yml"
+  pull_request:
+    paths:
+      - "infra/**"
+      - "Makefile"
+      - ".github/workflows/infra.yml"
+
+permissions:
+  contents: read
+
+# This job has no AWS credentials and never needs them. The owner deploys by hand.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: fmt, validate and test
+        run: make infra-check
