@@ -210,6 +210,43 @@ DPoP proof (RFC 9449): a small JWT that the client signs for that one request.
 The `jti` is stored last, after every other check, so a bad proof cannot use one
 up. If DynamoDB does not answer, the request is refused.
 
+## Dashboard login
+
+`internal/login` signs the owner in with GitHub. It is on only if
+`VALET_DASHBOARD_URL` is set.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant V as Valet (api.)
+  participant G as GitHub
+
+  B->>V: GET /auth/github/login
+  V-->>B: login cookie (state, PKCE verifier), go to GitHub
+  B->>G: sign in
+  G-->>B: back to Valet with a code and the state
+  B->>V: GET /auth/github/callback
+  V->>V: state matches the cookie and is new
+  V->>G: code, client secret, PKCE verifier
+  G-->>V: token with no scopes
+  V->>G: who is this?
+  V->>V: numeric ID is the owner's, forget the token
+  V-->>B: session cookie, go to the dashboard (app.)
+```
+
+- **The session cookie** is random, `HttpOnly`, `Secure`, `SameSite=Strict` and
+  has the `__Host-` prefix. Only its hash is stored. A session ends after an hour
+  without use, and always after 12 hours.
+- **The login cookie** is `SameSite=Lax`, because a Strict one is not sent when
+  GitHub sends the browser back.
+- **A change** needs the exact `Origin` of the dashboard and the session's CSRF
+  token. Reads change nothing, so they need neither.
+- **Without a passkey** the dashboard can read, and revoke a client. Every other
+  change is refused with `passkey_required` before the handler runs.
+
+The same handlers serve `/admin` and `/cli/admin`. Only the check in front of them
+differs.
+
 ## Secret storage
 
 Secrets use envelope encryption. Each secret gets its own data key from the

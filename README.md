@@ -283,6 +283,11 @@ npm install
 npm run dev    # http://localhost:5173, mock API by default
 ```
 
+To sign in with GitHub and see a real Valet, follow
+[`web/README.md`](web/README.md). For now the dashboard can read everything and
+revoke a client. Other changes need a passkey, which the next step of the plan
+adds, so use `valetctl` for them.
+
 ### Tests and checks
 
 ```sh
@@ -317,6 +322,11 @@ one is missing or unsafe.
 | `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
 | `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
 | `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
+| `VALET_DASHBOARD_URL` | `https://app.example.com` | Turns on the dashboard's API. Must share the domain of `VALET_PUBLIC_URL`. In dev, `http://localhost:5173` |
+| `VALET_GITHUB_CLIENT_ID` | from your OAuth app | Required with the dashboard |
+| `VALET_GITHUB_OWNER_ID` | your numeric GitHub ID | Only this account can sign in |
+| `VALET_GITHUB_CLIENT_SECRET_PARAM` | `/valet/github-client-secret` | Name of the SSM parameter that holds the client secret |
+| `VALET_GITHUB_CLIENT_SECRET` | the secret itself | Dev only, instead of the parameter |
 | `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
 ## Deploy to AWS
