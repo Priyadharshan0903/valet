@@ -37,9 +37,6 @@ const (
 
 const LocalMasterKeySize = 32
 
-// MinDevTokenLen makes a guessable dev token impossible to set by accident.
-const MinDevTokenLen = 32
-
 type Config struct {
 	Env              Env
 	Local            bool // plain HTTP server instead of Lambda
@@ -50,7 +47,6 @@ type Config struct {
 	KeyProvider      KeyProviderKind
 	KMSKeyID         string
 	LocalMasterKey   []byte // nil: ephemeral key per process; zeroed once the provider is built
-	DevClientToken   string // local dev only, removed in phase 5b; empty turns the dev client off
 }
 
 // Load reads Config from the environment. VALET_ENV is required.
@@ -127,15 +123,6 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, fmt.Errorf("VALET_LOCAL_MASTER_KEY must decode to %d bytes", LocalMasterKeySize)
 		}
 		c.LocalMasterKey = key
-	}
-
-	if c.DevClientToken = get("VALET_DEV_CLIENT_TOKEN"); c.DevClientToken != "" {
-		if c.Env != EnvDev || !c.Local {
-			return Config{}, errors.New("VALET_DEV_CLIENT_TOKEN needs VALET_ENV=dev and VALET_LOCAL=1")
-		}
-		if len(c.DevClientToken) < MinDevTokenLen {
-			return Config{}, fmt.Errorf("VALET_DEV_CLIENT_TOKEN must have at least %d characters", MinDevTokenLen)
-		}
 	}
 
 	if err := c.loadPublicURL(get); err != nil {

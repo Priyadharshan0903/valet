@@ -74,14 +74,6 @@ func New(o Options) *Server {
 	}
 }
 
-// authenticator prefers the temporary dev client, if there is one.
-func (s *Server) authenticator() auth.Authenticator {
-	if s.cfg.DevClientToken != "" {
-		return auth.NewDevClient(s.cfg.DevClientToken)
-	}
-	return s.tokens
-}
-
 // Handler returns all routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -93,10 +85,9 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/cli/admin/", admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
 	}
 
-	login := s.authenticator()
 	mux.Handle("POST /v1/token", s.tokens)
-	mux.Handle("GET /v1/catalog", catalog.New(login, s.Secrets, s.log))
-	mux.Handle("POST /v1/proxy", proxy.New(login, vault.NewOpener(s.Secrets), s.transport, s.log))
+	mux.Handle("GET /v1/catalog", catalog.New(s.tokens, s.Secrets, s.log))
+	mux.Handle("POST /v1/proxy", proxy.New(s.tokens, vault.NewOpener(s.Secrets), s.transport, s.log))
 	return mux
 }
 

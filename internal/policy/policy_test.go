@@ -144,9 +144,6 @@ func TestEmptyScopeAllowsNothing(t *testing.T) {
 	if _, err := Check(Scope{}, lookup, r); codeOf(t, err) != "secret_not_permitted" {
 		t.Errorf("empty scope: err = %v", err)
 	}
-	if _, err := Check(Scope{AllSecrets: true}, lookup, r); err != nil {
-		t.Errorf("AllSecrets: err = %v", err)
-	}
 }
 
 func TestCheckHeaders(t *testing.T) {
@@ -185,7 +182,7 @@ func TestNeedsApproval(t *testing.T) {
 		{"DELETE", "/repos/me/app/", true},
 	}
 	for _, tt := range tests {
-		d, err := Check(Scope{AllSecrets: true}, func(string) (vault.Policy, bool) { return p, true },
+		d, err := Check(Scope{Secrets: []string{"A"}}, func(string) (vault.Policy, bool) { return p, true },
 			Request{Method: tt.method, Host: "api.github.com", Path: tt.path, Uses: use("A", "headers")})
 		if err != nil || d.NeedsApproval != tt.want {
 			t.Errorf("%s %s: NeedsApproval = %v, err = %v; want %v", tt.method, tt.path, d.NeedsApproval, err, tt.want)

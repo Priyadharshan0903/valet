@@ -15,14 +15,13 @@ import (
 
 // Scope is what one client may use, on top of each secret's own policy.
 type Scope struct {
-	AllSecrets bool // for the dev client only
-	Secrets    []string
-	Routes     []string // empty means no extra limit
+	Secrets []string
+	Routes  []string // empty means no extra limit
 }
 
 // Allows reports whether a secret is in the scope.
 func (s Scope) Allows(secret string) bool {
-	return s.AllSecrets || slices.Contains(s.Secrets, secret)
+	return slices.Contains(s.Secrets, secret)
 }
 
 // Request is what the rules look at.
