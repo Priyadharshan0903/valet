@@ -68,7 +68,8 @@ flowchart TB
 fakes, and AWS uses KMS and DynamoDB, with no other code changing.
 
 `/cli/admin` has no login of its own. In AWS, API Gateway checks IAM in front
-of it. On a dev machine it is mounted only when `VALET_ENV=dev` and
+of it, and Valet refuses a request that arrives without that identity. On a dev
+machine it is mounted only when `VALET_ENV=dev` and
 `VALET_LOCAL=1`, and it refuses any request that has an `Origin` header or a
 `Host` that is not loopback, so a web page cannot reach it.
 
@@ -236,5 +237,10 @@ sequenceDiagram
 | Runtime | Host process on `127.0.0.1:8787` | Lambda (arm64) behind API Gateway |
 | Keys | `LocalKeyProvider` | `KMSKeyProvider` |
 | Store | `DynamoStore` on DynamoDB Local (`make run` uses `MemStore`) | `DynamoStore` on DynamoDB |
-| Tables | Created at startup if missing | Owned by Terraform (phase 7) |
+| Tables | Created at startup if missing | Created by Terraform from `infra/tables.json` |
+| `/cli/admin` | No login, loopback only | AWS IAM, checked by API Gateway and again by Valet |
 | Logs | JSON on stderr | CloudWatch |
+
+`internal/awslambda` turns an API Gateway event into a normal `http.Request`, so
+the same handler runs in both places. An answer over Lambda's 6 MB limit becomes
+a clear `502`. How to deploy is in [`infra/README.md`](../../infra/README.md).
