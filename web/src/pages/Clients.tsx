@@ -214,9 +214,10 @@ function CreateClientModal({ secretNames, onClose, onSaved }: { secretNames: str
       }
     >
       <div style={{ marginBottom: 18 }}>
-        <CodeBlock label="1. Run locally" code="valetctl client create my-agent --secrets GITHUB_TOKEN" />
+        <CodeBlock label="Easiest: run this where the client runs" code="valetctl client create my-agent --secrets GITHUB_TOKEN" />
         <p className={T.hint} style={{ marginTop: 8 }}>
-          The private key is saved to ~/.config/valet/my-agent.key and never leaves your machine. Paste the public JWK it prints below.
+          It makes the key, saves it to ~/.config/valet/my-agent.key and registers the client, so there is nothing to
+          paste. Use this form for a key that was made in another way.
         </p>
       </div>
       <Field label="Name">

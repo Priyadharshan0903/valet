@@ -2,11 +2,26 @@
 // to Valet and back, so login() leaves the page. After that, the HttpOnly session
 // cookie does the rest, and getSession() returns the CSRF token for changes.
 
-import type { AdminApi, Session } from "./types";
+import type { AdminApi, Passkey, Session } from "./types";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** What the browser's passkey prompt returns, ready to send. */
+async function prompt(open: () => Promise<Credential | null>): Promise<unknown> {
+  try {
+    return ((await open()) as PublicKeyCredential).toJSON();
+  } catch (e) {
+    if (e instanceof Error && e.name === "InvalidStateError") throw new Error("This device already has a passkey for Valet.");
+    if (e instanceof Error && e.name === "NotAllowedError") throw new Error("The passkey prompt was cancelled or took too long.");
+    throw e;
   }
 }
 
@@ -53,6 +68,21 @@ export function createHttpApi(base: string): AdminApi {
       await call("POST", "/auth/logout");
     },
 
+    listPasskeys: () => call("GET", "/admin/passkeys"),
+    async checkPasskey() {
+      const options = await call<PublicKeyCredentialRequestOptionsJSON>("POST", "/admin/passkeys/check/options");
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options);
+      const credential = await prompt(() => navigator.credentials.get({ publicKey }));
+      await call("POST", "/admin/passkeys/check", { credential });
+    },
+    async addPasskey(name, code = "") {
+      const options = await call<PublicKeyCredentialCreationOptionsJSON>("POST", "/admin/passkeys/options", { code });
+      const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options);
+      const credential = await prompt(() => navigator.credentials.create({ publicKey }));
+      const added = await call<Omit<Passkey, "last_used_at">>("POST", "/admin/passkeys", { name, credential });
+      return { ...added, last_used_at: null };
+    },
+
     listSecrets: () => call("GET", "/admin/secrets"),
     putSecret: (i) => call("PUT", `/admin/secrets/${enc(i.name)}`, { value: i.value, policy: i.policy }),
     rotateSecret: (n, value) => call("PUT", `/admin/secrets/${enc(n)}`, { value }),
@@ -64,7 +94,8 @@ export function createHttpApi(base: string): AdminApi {
     updateScope: (id, scope) => call("PATCH", `/admin/clients/${enc(id)}/scope`, scope),
     revokeClient: (id) => call("POST", `/admin/clients/${enc(id)}/revoke`),
 
-    listApprovals: () => call("GET", "/admin/approvals"),
+    // The Go API gets these in phase 9. Until then HAS_APPROVALS hides the screen.
+    listApprovals: async () => [],
     approve: (id) => call("POST", `/admin/approvals/${enc(id)}/approve`),
     deny: (id) => call("POST", `/admin/approvals/${enc(id)}/deny`),
 

@@ -110,6 +110,14 @@ export interface Session {
   github_id: number;
 }
 
+/** Public data only. The private key never leaves the owner's device. */
+export interface Passkey {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
 export interface PublicJwk {
   kty: "OKP";
   crv: "Ed25519";
@@ -134,6 +142,12 @@ export interface AdminApi {
   getSession(): Promise<Session | null>;
   login(): Promise<Session>;
   logout(): Promise<void>;
+
+  listPasskeys(): Promise<Passkey[]>;
+  /** opens the browser's passkey prompt; what needs [passkey] then works for 5 minutes */
+  checkPasskey(): Promise<void>;
+  /** the first one needs the code from `valetctl admin passkey-enroll`, every other one a check */
+  addPasskey(name: string, code?: string): Promise<Passkey>;
 
   listSecrets(): Promise<SecretMeta[]>;
   /** create or rotate [passkey] */
