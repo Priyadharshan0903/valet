@@ -134,6 +134,22 @@ func TestFillRefusesUnsafeHeaderValues(t *testing.T) {
 	}
 }
 
+func TestFillLimitsTheSize(t *testing.T) {
+	big := map[string][]byte{"A": bytes.Repeat([]byte("a"), vault.MaxValueSize)}
+	for name, r := range map[string]Request{
+		"body":   {Body: []byte(strings.Repeat("{{secret:A}}", 65))},
+		"header": {Headers: map[string]string{"X": strings.Repeat("{{secret:A}}", 65)}},
+		"query":  {URL: "https://x.com/?k=" + strings.Repeat("{{secret:A}}", 22)}, // three bytes for one
+	} {
+		if _, err := Fill(r, big); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: err = %v, want ErrTooLarge", name, err)
+		}
+	}
+	if _, err := Fill(Request{Body: []byte(strings.Repeat("{{secret:A}}", 63))}, big); err != nil {
+		t.Errorf("under the limit: %v", err)
+	}
+}
+
 func TestFillNeedsEveryValue(t *testing.T) {
 	if _, err := Fill(Request{Body: []byte(gh)}, nil); err == nil {
 		t.Fatal("Fill sent a request with a missing value")

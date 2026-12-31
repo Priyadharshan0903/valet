@@ -44,6 +44,12 @@ func (e *UnsafeValueError) Error() string {
 	return fmt.Sprintf("the value of %s has a line break or a NUL, so it cannot go in a header", e.Secret)
 }
 
+// MaxFilled is how large a request may get. A small request can name a large secret
+// thousands of times.
+const MaxFilled = 4 << 20
+
+var ErrTooLarge = errors.New("the request is larger than 4 MB with the secrets in it")
+
 // Request is the part of an HTTP request that can hold placeholders.
 type Request struct {
 	URL     string
@@ -102,6 +108,10 @@ func Fill(r Request, values map[string][]byte) (Request, error) {
 		}
 	}
 
+	if filledSize(r, values) > MaxFilled {
+		return Request{}, ErrTooLarge
+	}
+
 	asIs := func(v []byte) []byte { return v }
 	out := Request{Headers: make(map[string]string, len(r.Headers)), Body: replace(plain, r.Body, values, asIs)}
 	for k, v := range r.Headers {
@@ -114,6 +124,23 @@ func Fill(r Request, values map[string][]byte) (Request, error) {
 	out.URL = before + string(q)
 	vault.Zero(q)
 	return out, nil
+}
+
+// filledSize is the most bytes that the secrets can take up.
+func filledSize(r Request, values map[string][]byte) int {
+	size := 0
+	count := func(re *regexp.Regexp, text []byte, factor int) {
+		for _, m := range re.FindAllSubmatchIndex(text, -1) {
+			size += factor * len(values[string(text[m[2]:m[3]])])
+		}
+	}
+	for _, v := range r.Headers {
+		count(plain, []byte(v), 1)
+	}
+	count(plain, r.Body, 1)
+	_, query := splitQuery(r.URL)
+	count(encoded, []byte(query), 3) // "%XX" for one byte
+	return size
 }
 
 // replace always returns fresh memory, so callers may zero the result.

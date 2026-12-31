@@ -250,6 +250,9 @@ func (h *Handler) inject(ctx context.Context, out *outbound, records map[string]
 	if unsafe, ok := errors.AsType[*placeholder.UnsafeValueError](err); ok {
 		return placeholder.Request{}, nil, problem.New(http.StatusUnprocessableEntity, "secret_not_usable", capitalise(unsafe.Error())+".")
 	}
+	if errors.Is(err, placeholder.ErrTooLarge) {
+		return placeholder.Request{}, nil, problem.New(http.StatusRequestEntityTooLarge, "request_too_large", capitalise(err.Error())+".")
+	}
 	if err != nil {
 		return placeholder.Request{}, nil, err
 	}
