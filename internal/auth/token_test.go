@@ -22,6 +22,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
@@ -271,6 +272,16 @@ func TestRevokedClientIsCutOffAtOnce(t *testing.T) {
 	}
 	if rec, _ := f.exchange(signJWT(t, jose.EdDSA, f.key, "JWT", f.claims())); rec.Code != http.StatusUnauthorized {
 		t.Error("the revoked client got a new token")
+	}
+}
+
+// If Valet cannot read the denylist, nobody gets in.
+func TestDenylistFailsClosed(t *testing.T) {
+	f := newTokenFixture(t)
+	token := f.accessToken()
+	f.tokens.denylist = table.New[JTI](dynamotest.Down(), DenylistTable)
+	if _, err := f.authenticate(token); err == nil {
+		t.Error("a token was accepted without a look at the denylist")
 	}
 }
 
