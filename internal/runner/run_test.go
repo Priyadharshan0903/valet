@@ -10,12 +10,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
 	"github.com/Priyadharshan0903/valet/internal/valettest"
+	"github.com/Priyadharshan0903/valet/internal/vault"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
@@ -75,6 +78,33 @@ func TestEndToEndWithCurl(t *testing.T) {
 	code, stdout, _ = runShell(t, b, `curl -sS -o /dev/null -w '%{http_code} %header{valet-error}' https://example.com/other -H "Authorization: Bearer $GITHUB_TOKEN"`)
 	if code != 0 || stdout != "403 route_not_allowed" || got != "" {
 		t.Errorf("exit %d, output %q, the destination got %q", code, stdout, got)
+	}
+}
+
+// A risky call waits inside curl until the owner has decided, and runs once.
+func TestCurlWaitsForApproval(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl is not installed")
+	}
+	var calls atomic.Int32
+	srv, b := startValet(t, func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(http.StatusNoContent) })
+	srv.SetSecret(t, "GITHUB_TOKEN", valettest.RealKey, vault.Policy{AllowedHosts: []string{"example.com"}, ApprovalRoutes: []string{"DELETE /repos/*"}})
+	const curl = `curl -sS -o /dev/null -w '%{http_code} %header{valet-error}' -X DELETE https://example.com/repos/app -H "Authorization: Bearer $GITHUB_TOKEN"`
+
+	go srv.Decide(t, true)
+	if code, stdout, stderr := runShell(t, b, curl); code != 0 || stdout != "204 " || calls.Load() != 1 {
+		t.Errorf("approved: exit %d, output %q, %s, %d calls", code, stdout, stderr, calls.Load())
+	}
+	go srv.Decide(t, false)
+	if _, stdout, _ := runShell(t, b, curl); stdout != "403 approval_denied" {
+		t.Errorf("denied: output %q", stdout)
+	}
+	b.ApprovalWait = 50 * time.Millisecond
+	if _, stdout, _ := runShell(t, b, strings.Replace(curl, "-o /dev/null", "", 1)); !strings.Contains(stdout, "approval apr_") || !strings.HasSuffix(stdout, "403 approval_timeout") {
+		t.Errorf("no answer: output %q", stdout)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("%d calls reached the destination, want 1", calls.Load())
 	}
 }
 
