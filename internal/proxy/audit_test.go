@@ -27,16 +27,15 @@ func (f *fixture) entries() []audit.Entry {
 	return p.Entries
 }
 
-// lastEntry checks that a request left exactly one entry and returns it.
-func (f *fixture) lastEntry(c request) audit.Entry {
+// entryOf sends a request, checks that it left exactly one entry and returns it.
+func (f *fixture) entryOf(c request) audit.Entry {
 	f.t.Helper()
-	before := len(f.entries())
-	f.send(c)
-	after := f.entries()
-	if len(after) != before+1 {
-		f.t.Fatalf("the request wrote %d entries, want 1", len(after)-before)
+	id := f.send(c).Header().Get("Valet-Request-Id")
+	found := slices.DeleteFunc(f.entries(), func(e audit.Entry) bool { return e.ID != id })
+	if len(found) != 1 {
+		f.t.Fatalf("the request wrote %d entries, want 1", len(found))
 	}
-	return after[0]
+	return found[0]
 }
 
 func TestEveryDecisionIsRecordedOnce(t *testing.T) {
@@ -63,7 +62,7 @@ func TestEveryDecisionIsRecordedOnce(t *testing.T) {
 		{"a real key in the path", request{Method: "GET", URL: "https://example.com/bot" + githubKey + "/x", Headers: bearer("OPEN_KEY")}, audit.Entry{Method: "GET", Host: "example.com", Path: "/bot" + Redacted + "/x", SecretNames: []string{"OPEN_KEY"}, Decision: audit.Allowed, UpstreamStatus: 201}},
 	}
 	for _, tt := range tests {
-		got := f.lastEntry(tt.req)
+		got := f.entryOf(tt.req)
 		if got.ID == "" || time.Since(got.Time) > time.Minute || got.LatencyMS < 1 {
 			t.Errorf("%s: ID %q, time %v, latency %d", tt.name, got.ID, got.Time, got.LatencyMS)
 		}
@@ -86,12 +85,12 @@ func TestEveryDecisionIsRecordedOnce(t *testing.T) {
 func TestDestinationFailuresAreRecorded(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Content-Encoding", "br") })
 	req := request{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}
-	if e := f.lastEntry(req); e.Decision != audit.Allowed || e.UpstreamStatus != 0 {
+	if e := f.entryOf(req); e.Decision != audit.Allowed || e.UpstreamStatus != 0 {
 		t.Errorf("an answer that cannot be scanned: %+v", e)
 	}
 	// The guard learns the address only after the request was let through.
 	f.h.transport = ssrf.New(ssrf.Config{Log: f.h.Log, Resolver: ssrftest.Resolver("10.0.0.1")})
-	if e := f.lastEntry(req); e.Decision != "denied:destination_not_allowed" {
+	if e := f.entryOf(req); e.Decision != "denied:destination_not_allowed" {
 		t.Errorf("a host with an internal address: %+v", e)
 	}
 }
