@@ -58,15 +58,16 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-func TestAdminIsMountedOnlyInLocalDev(t *testing.T) {
+func TestAdminIsNeverOpen(t *testing.T) {
 	tests := []struct {
 		name string
 		cfg  config.Config
 		want int
 	}{
 		{"local dev", config.Config{Env: config.EnvDev, Local: true}, http.StatusOK},
-		{"dev on Lambda", config.Config{Env: config.EnvDev}, http.StatusNotFound},
-		{"prod", config.Config{Env: config.EnvProd, Local: true}, http.StatusNotFound},
+		{"Lambda without an IAM identity", config.Config{Env: config.EnvProd}, http.StatusForbidden},
+		{"dev on Lambda", config.Config{Env: config.EnvDev}, http.StatusForbidden},
+		{"prod on a plain server", config.Config{Env: config.EnvProd, Local: true}, http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

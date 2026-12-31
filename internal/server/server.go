@@ -12,6 +12,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/admin"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/Priyadharshan0903/valet/internal/awslambda"
 	"github.com/Priyadharshan0903/valet/internal/catalog"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/config"
@@ -85,11 +86,9 @@ func New(o Options) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
-	// /cli/admin has no login of its own yet. In AWS, API Gateway will check IAM
-	// (phase 7), so until then it exists only on a dev machine.
-	if s.cfg.Env == config.EnvDev && s.cfg.Local {
+	if guard := s.adminGuard(); guard != nil {
 		api := admin.New(s.log, s.Secrets, s.Clients, s.Audit)
-		mux.Handle("/cli/admin/", admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
+		mux.Handle("/cli/admin/", guard(http.StripPrefix("/cli/admin", api.Handler())))
 	}
 
 	mux.Handle("POST /v1/token", s.tokens)
@@ -98,6 +97,18 @@ func (s *Server) Handler() http.Handler {
 		Auth: s.tokens, Limits: s.limits, Secrets: vault.NewOpener(s.Secrets), Audit: s.Audit, Log: s.log, Transport: s.transport,
 	}))
 	return mux
+}
+
+// adminGuard is what protects /cli/admin, which has no login of its own. nil
+// means that nothing does, so the routes must not exist.
+func (s *Server) adminGuard() func(http.Handler) http.Handler {
+	switch {
+	case !s.cfg.Local:
+		return awslambda.RequireIAM
+	case s.cfg.Env == config.EnvDev:
+		return admin.LocalOnly
+	}
+	return nil
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
