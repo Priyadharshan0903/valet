@@ -1,0 +1,32 @@
+name: browser
+
+# Tries the built dashboard against a real Valet in Chrome, with a passkey device
+# in software and a fake GitHub.
+on:
+  push:
+    branches: [master]
+    paths: ["web/**", "internal/**", "go.mod", ".github/workflows/browser.yml"]
+  pull_request:
+    paths: ["web/**", "internal/**", "go.mod", ".github/workflows/browser.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest # has Chrome and chromedriver, and sets CHROMEWEBDRIVER
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: make test-browser
