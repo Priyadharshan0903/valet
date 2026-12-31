@@ -7,12 +7,15 @@ VALET_ADDR ?= 127.0.0.1:8787
 export VALET_ADDR
 DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
-.PHONY: help dev db-up db-down run test cover vet lint vuln build check
+DYNAMODB_ENDPOINT := http://127.0.0.1:8000
+
+.PHONY: help dev db-up db-down run test test-db cover vet lint vuln build check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
-dev: db-up run ## Start DynamoDB Local and run Valet
+dev: db-up ## Start DynamoDB Local and run Valet on it
+	$(DEV_ENV) VALET_STORE=dynamodb VALET_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go run ./cmd/valet
 
 db-up: ## Start DynamoDB Local on 127.0.0.1:8000
 	docker compose up -d dynamodb
@@ -20,11 +23,14 @@ db-up: ## Start DynamoDB Local on 127.0.0.1:8000
 db-down: ## Stop DynamoDB Local (its data is in memory and is lost)
 	docker compose down
 
-run: ## Run Valet locally without Docker
-	$(DEV_ENV) go run ./cmd/valet
+run: ## Run Valet locally without Docker, with secrets in memory
+	$(DEV_ENV) VALET_STORE=memory go run ./cmd/valet
 
-test: ## Run all tests with the race detector
+test: ## Run all tests with the race detector (DynamoDB tests need test-db)
 	go test -race ./...
+
+test-db: db-up ## Run all tests, including the ones that need DynamoDB Local
+	VALET_TEST_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go test -race ./...
 
 cover: ## Run tests and open the coverage report
 	go test -coverprofile=coverage.out ./...

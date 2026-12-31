@@ -15,7 +15,11 @@ import (
 	"syscall"
 	"time"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+
 	"github.com/Priyadharshan0903/valet/internal/config"
+	"github.com/Priyadharshan0903/valet/internal/dynamo"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -57,16 +61,15 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return errors.New("lambda mode is not available yet (phase 7): set VALET_LOCAL=1")
 	}
 
-	keys, err := newKeyProvider(cfg, logger)
+	keys, err := newKeyProvider(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
-
-	a := &app{
-		log:   logger,
-		keys:  keys,
-		store: vault.NewMemStore(),
+	store, err := newStore(ctx, cfg)
+	if err != nil {
+		return err
 	}
+	a := &app{log: logger, keys: keys, store: store}
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
@@ -75,7 +78,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	return serve(ctx, ln, a.routes(), logger)
 }
 
-func newKeyProvider(cfg config.Config, logger *slog.Logger) (vault.KeyProvider, error) {
+func newKeyProvider(ctx context.Context, cfg config.Config, logger *slog.Logger) (vault.KeyProvider, error) {
 	switch cfg.KeyProvider {
 	case config.KeyProviderLocal:
 		if cfg.LocalMasterKey == nil {
@@ -85,9 +88,35 @@ func newKeyProvider(cfg config.Config, logger *slog.Logger) (vault.KeyProvider, 
 		defer vault.Zero(cfg.LocalMasterKey)
 		return vault.NewLocalKeyProvider(cfg.LocalMasterKey)
 	case config.KeyProviderKMS:
-		return nil, errors.New("the KMS key provider is not available yet (phase 1): set VALET_KEY_PROVIDER=local")
+		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load AWS config: %w", err)
+		}
+		return vault.NewKMSKeyProvider(kms.NewFromConfig(awsCfg), cfg.KMSKeyID)
 	default:
 		return nil, fmt.Errorf("unknown key provider %q", cfg.KeyProvider)
+	}
+}
+
+func newStore(ctx context.Context, cfg config.Config) (vault.SecretStore, error) {
+	switch cfg.Store {
+	case config.StoreMemory:
+		return vault.NewMemStore(), nil
+	case config.StoreDynamoDB:
+		if cfg.Env == config.EnvDev {
+			db := dynamo.NewLocal(cfg.DynamoDBEndpoint)
+			if err := dynamo.EnsureTables(ctx, db, vault.SecretsTable); err != nil {
+				return nil, fmt.Errorf("%w (is DynamoDB Local running? try make db-up)", err)
+			}
+			return vault.NewDynamoStore(db, vault.SecretsTable), nil
+		}
+		db, err := dynamo.New(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return vault.NewDynamoStore(db, vault.SecretsTable), nil
+	default:
+		return nil, fmt.Errorf("unknown store %q", cfg.Store)
 	}
 }
 
