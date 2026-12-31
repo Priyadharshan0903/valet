@@ -13,7 +13,9 @@ its own notes in [`web/README.md`](web/README.md).
 ```mermaid
 flowchart LR
   subgraph callers["Callers"]
-    agent["Agents and apps<br/>Go SDK"]
+    tool["Any command<br/>curl, Claude Code"]
+    helper["Local helper<br/>valetctl run"]
+    agent["Your Go code<br/>Go SDK"]
     cli["Owner<br/>valetctl"]
     spa["Dashboard<br/>app.domain, GitHub Pages"]
   end
@@ -30,8 +32,11 @@ flowchart LR
 
   dest["Destination APIs<br/>GitHub, Stripe, ..."]
 
+  tool -- "placeholder" --> helper
+  tool -. "other hosts: plain tunnel" .-> other["Any other host"]
+  helper -- "/v1 token and proxy<br/>DPoP-bound JWT" --> apigw
   agent -- "/v1 token and proxy<br/>DPoP-bound JWT" --> apigw
-  cli -- "/admin<br/>IAM SigV4" --> apigw
+  cli -- "/cli/admin<br/>IAM SigV4" --> apigw
   spa -- "/admin<br/>cookie, CSRF, passkey" --> apigw
   spa -. login .-> github
   apigw --> lambda
@@ -178,10 +183,13 @@ A script can pipe the value in instead. The value is never accepted as an
 argument, because it would stay in your shell history. `VALET_URL` points
 `valetctl` at another address, which must be `https` unless it is loopback.
 
-### Send a request through Valet
+### Run a command through Valet
 
-Start Valet with a dev client token. This client is temporary and may use every
-secret, so it works only in local dev:
+`valetctl run` starts any command so that its API calls go through Valet. The
+command needs no changes, and it never holds the real key.
+
+First start Valet with a dev client token. This client is temporary and may use
+every secret, so it works only in local dev:
 
 ```sh
 export VALET_DEV_CLIENT_TOKEN=$(openssl rand -hex 32)
@@ -189,6 +197,35 @@ make dev
 ```
 
 In another terminal with the same token:
+
+```sh
+valetctl run -- sh -c 'curl https://api.github.com/user -H "Authorization: Bearer $GITHUB_TOKEN"'
+valetctl run -- claude
+valetctl run -- env | grep GITHUB_TOKEN     # GITHUB_TOKEN={{secret:GITHUB_TOKEN}}
+```
+
+The command gets one variable per secret, and each holds only a placeholder. A
+local helper on `127.0.0.1` catches requests to the hosts of your secrets and
+sends those with a placeholder to Valet, which puts the real key in. Requests to
+any other host go through a plain tunnel that the helper cannot read.
+
+An error from Valet reaches the command as a normal HTTP error with a
+`Valet-Error` header, for example `403` and `Valet-Error: route_not_allowed`.
+
+**Known limits**
+
+- Tools that ignore `HTTPS_PROXY` or the certificate variables do not work. Go
+  programs on macOS, such as `gh`, may use the system keychain instead of
+  `SSL_CERT_FILE`.
+- A tool that encodes the key or signs with it cannot use a placeholder. That
+  covers AWS SigV4, and `git push` over HTTPS, which puts the token in
+  `Authorization: Basic`.
+- No WebSockets, no streaming answers and no large transfers on the hosts of
+  your secrets: 1 MB per request and 4 MB per answer.
+- `valetctl run` stops if `HTTPS_PROXY` is already set, because it cannot chain
+  proxies.
+
+You can also call the API yourself:
 
 ```sh
 curl -s http://127.0.0.1:8787/v1/proxy \
@@ -199,8 +236,6 @@ curl -s http://127.0.0.1:8787/v1/proxy \
     "headers": {"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"}
   }'
 ```
-
-Valet swaps in the real key, calls GitHub and scrubs the answer.
 
 ### Dashboard
 
