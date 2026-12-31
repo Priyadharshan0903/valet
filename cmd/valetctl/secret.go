@@ -95,39 +95,19 @@ func (p *policyFlags) apply(old secretPolicy) secretPolicy {
 	return old
 }
 
-// parseNamed parses "NAME [flags]" and checks the name.
-func (c *cli) parseNamed(fs *flag.FlagSet, synopsis string, args []string) (string, error) {
-	fs.SetOutput(io.Discard) // flag errors quote the argument, which could be a value
-	fs.Usage = func() {}
-	help := func() error {
-		fmt.Fprintf(c.stdout, "Usage: valetctl %s\n", synopsis)
-		fs.SetOutput(c.stdout)
-		fs.PrintDefaults()
-		return flag.ErrHelp
-	}
-	name := ""
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		name, args = args[0], args[1:]
-	}
-	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
-		return "", help()
-	} else if err != nil {
-		return "", c.usageError("unknown or incomplete flag for " + fs.Name())
-	}
-	if name == "" {
-		return "", c.usageError(fs.Name() + " needs a secret name first")
-	}
-	if !vault.ValidName(name) {
+func (c *cli) parseSecretName(fs *flag.FlagSet, args []string) (string, error) {
+	name, err := c.parseName(fs, args)
+	if err == nil && !vault.ValidName(name) {
 		return "", c.usageError("a secret name uses A-Z, 0-9 and _, starts with a letter and has at most 64 characters")
 	}
-	return name, nil
+	return name, err
 }
 
 func (c *cli) secretSet(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("secret set", flag.ContinueOnError)
+	fs := c.flags("secret set", "secret set NAME [flags]")
 	var pf policyFlags
 	pf.register(fs)
-	name, err := c.parseNamed(fs, "secret set NAME [flags]", args)
+	name, err := c.parseSecretName(fs, args)
 	if err != nil {
 		return err
 	}
@@ -237,12 +217,12 @@ func (c *cli) secretList(ctx context.Context, args []string) error {
 }
 
 func (c *cli) secretPolicy(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("secret policy", flag.ContinueOnError)
+	fs := c.flags("secret policy", "secret policy NAME [flags]\n\nOnly the parts you name change. With no flags, it prints the policy.")
 	var pf policyFlags
 	pf.register(fs)
 	fs.BoolVar(&pf.allRoutes, "all-routes", false, "remove the route rules, so every route on the allowed hosts is allowed")
 	fs.BoolVar(&pf.noApprovals, "no-approvals", false, "remove the approval routes")
-	name, err := c.parseNamed(fs, "secret policy NAME [flags]\n\nOnly the parts you name change. With no flags, it prints the policy.", args)
+	name, err := c.parseSecretName(fs, args)
 	if err != nil {
 		return err
 	}
@@ -291,9 +271,9 @@ func (c *cli) printPolicy(m secretMeta) {
 }
 
 func (c *cli) secretDelete(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("secret delete", flag.ContinueOnError)
+	fs := c.flags("secret delete", "secret delete NAME [--yes]")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
-	name, err := c.parseNamed(fs, "secret delete NAME [--yes]", args)
+	name, err := c.parseSecretName(fs, args)
 	if err != nil {
 		return err
 	}
