@@ -1,12 +1,6 @@
-// Real adapter for the Go API (PLAN.md 6.2, D1 to D3). Not exercised until the
-// backend exists. Assumptions to confirm in phase 8, all server-side:
-//   - GET  /admin/session            -> { github_login, github_id, csrf_token } or 401
-//   - GET  /auth/github/login        -> starts the OAuth flow (server-side code exchange)
-//   - POST /auth/logout
-//   - PUT  /admin/secrets/{name}     -> body { value, policy } (rotate sends value only)
-//   - POST /admin/approvals/{id}/deny, /approve
-//   - GET  /admin/audit?client_id&secret&decision&day&q&cursor&limit -> { items, next_cursor, total }
-//   - GET  /admin/audit/summary?client_id&secret -> daily and weekday x hour counts (see AuditSummary)
+// Real adapter for the Go API (PLAN.md 6.2, D1 to D3). Signing in is a redirect
+// to Valet and back, so login() leaves the page. After that, the HttpOnly session
+// cookie does the rest, and getSession() returns the CSRF token for changes.
 
 import type { AdminApi, Session } from "./types";
 
@@ -38,6 +32,7 @@ export function createHttpApi(base: string): AdminApi {
   }
 
   const enc = encodeURIComponent;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; // days start at the owner's midnight
 
   return {
     async getSession() {
@@ -76,11 +71,13 @@ export function createHttpApi(base: string): AdminApi {
     listAudit: (query = {}) => {
       const q = new URLSearchParams();
       for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
+      q.set("tz", timeZone);
       return call("GET", `/admin/audit?${q}`);
     },
     auditSummary: (f = {}) => {
       const q = new URLSearchParams();
       for (const [k, v] of Object.entries(f)) if (v) q.set(k, String(v));
+      q.set("tz", timeZone);
       return call("GET", `/admin/audit/summary?${q}`);
     },
   };
