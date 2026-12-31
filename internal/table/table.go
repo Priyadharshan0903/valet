@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -36,6 +37,7 @@ type backend interface {
 	scan(ctx context.Context) ([]item, error)
 	delete(ctx context.Context, key string) error
 	set(ctx context.Context, key, attr string, value types.AttributeValue) error
+	add(ctx context.Context, key, attr string, expiresAt int64) (int, error)
 }
 
 // Table stores records of type T. T is a struct with dynamodbav tags that embeds
@@ -109,6 +111,12 @@ func (t *Table[T]) Set(ctx context.Context, key, attr string, value any) error {
 		return fmt.Errorf("table: encode %s: %w", attr, err)
 	}
 	return t.b.set(ctx, key, attr, av)
+}
+
+// Count adds one to a number and returns the new value. It creates the record if
+// there is none. Callers at the same moment each get a different value.
+func (t *Table[T]) Count(ctx context.Context, key, attr string, expiresAt time.Time) (int, error) {
+	return t.b.add(ctx, key, attr, expiresAt.Unix())
 }
 
 func number(n int) types.AttributeValue {

@@ -104,3 +104,23 @@ func (m *memory) set(ctx context.Context, key, attr string, value types.Attribut
 	m.items[key] = it
 	return nil
 }
+
+func (m *memory) add(ctx context.Context, key, attr string, expiresAt int64) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	it := maps.Clone(m.items[key])
+	if it == nil {
+		it = item{m.spec.Key: &types.AttributeValueMemberS{Value: key}}
+	}
+	n := 0
+	if old, ok := it[attr].(*types.AttributeValueMemberN); ok {
+		n, _ = strconv.Atoi(old.Value)
+	}
+	it[attr], it[dynamo.TTLAttribute] = number(n+1), number(int(expiresAt))
+	m.items[key] = it
+	m.dropExpired()
+	return n + 1, nil
+}

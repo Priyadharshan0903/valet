@@ -144,3 +144,30 @@ func TestRecordMustEmbedRow(t *testing.T) {
 		t.Fatal("a record without a revision was accepted")
 	}
 }
+
+func TestCountGivesEveryCallerItsOwnNumber(t *testing.T) {
+	onBoth(t, func(t *testing.T, tbl *Table[record]) {
+		const callers = 20
+		var seen [callers + 1]atomic.Int32
+		var wg sync.WaitGroup
+		for range callers {
+			wg.Go(func() {
+				n, err := tbl.Count(context.Background(), "a", "count", time.Now().Add(time.Hour))
+				if err != nil || n < 1 || n > callers {
+					t.Errorf("Count = %d, %v", n, err)
+					return
+				}
+				seen[n].Add(1)
+			})
+		}
+		wg.Wait()
+		for n := 1; n <= callers; n++ {
+			if got := seen[n].Load(); got != 1 {
+				t.Errorf("%d callers got the number %d", got, n)
+			}
+		}
+		if n, err := tbl.Count(context.Background(), "b", "count", time.Now()); n != 1 || err != nil {
+			t.Errorf("another key starts at %d, %v", n, err)
+		}
+	})
+}
