@@ -45,7 +45,7 @@ func TestTable(t *testing.T) {
 			t.Fatalf("Delete missing: %v", err)
 		}
 
-		want := record{ID: "a", Names: []string{"n"}, Data: []byte{1, 2}, At: time.Date(2026, 12, 31, 1, 2, 3, 4, time.UTC), ExpiresAt: time.Now().Unix()}
+		want := record{ID: "a", Names: []string{"n"}, Data: []byte{1, 2}, At: time.Date(2026, 12, 31, 1, 2, 3, 4, time.UTC), ExpiresAt: time.Now().Add(time.Hour).Unix()}
 		if err := tbl.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
