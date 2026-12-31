@@ -38,13 +38,19 @@ func Write(w http.ResponseWriter, p *Problem) {
 	_ = json.MarshalWrite(w, p)
 }
 
-// WriteError sends err if it is a Problem. Any other error is logged and hidden
-// behind a plain 500, so internal details never reach the caller.
-func WriteError(w http.ResponseWriter, log *slog.Logger, err error) {
+// From returns err if it is a Problem, and a plain 500 for any other error, so
+// that internal details never reach the caller.
+func From(err error) *Problem {
 	if p, ok := errors.AsType[*Problem](err); ok {
-		Write(w, p)
-		return
+		return p
 	}
-	log.Error("request failed", "error", err)
-	Write(w, New(http.StatusInternalServerError, "internal", "Something went wrong. See the Valet logs."))
+	return New(http.StatusInternalServerError, "internal", "Something went wrong. See the Valet logs.")
+}
+
+// WriteError sends From(err) and logs the reason behind a 500.
+func WriteError(w http.ResponseWriter, log *slog.Logger, err error) {
+	if _, ok := errors.AsType[*Problem](err); !ok {
+		log.Error("request failed", "error", err)
+	}
+	Write(w, From(err))
 }
