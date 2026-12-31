@@ -69,7 +69,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	a := &app{log: logger, keys: keys, store: store}
+	a := &app{cfg: cfg, log: logger, keys: keys, store: store}
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
