@@ -434,10 +434,10 @@ Issue 5a, identity and tokens:
 - [x] `valetctl client revoke NAME` (status + token_version bump)
 
 Issue 5b, DPoP:
-- [ ] DPoP proof creation in `sdk/go`; verification A4 in Valet (including `ath`)
-- [ ] Replay cache with conditional put + TTL
-- [ ] `valetctl run` uses `sdk/go`; remove the phase 2 dev client
-- [ ] Tests: stolen token without key -> 401; reused proof -> 401; proof for another URL or method -> 401; old `iat` -> 401
+- [x] DPoP proof creation in `sdk/go`; verification A4 in Valet (including `ath`)
+- [x] Replay cache with conditional put + TTL
+- [x] `valetctl run` uses `sdk/go`; remove the phase 2 dev client
+- [x] Tests: stolen token without key -> 401; reused proof -> 401; proof for another URL or method -> 401; old `iat` -> 401
 - **Done when:** `valetctl run` works with DPoP only, every DPoP test passes, and a revoked client's live token fails on the next request.
 
 ### Phase 6: Audit and rate limits
