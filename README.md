@@ -240,8 +240,25 @@ key, and a stolen proof cannot be used twice.
 
 DPoP does not stop an agent from misusing `valetctl run` while it is running. The
 helper signs whatever the agent sends. The secret's policy and the client's scope
-limit the damage, so give each client only the secrets and routes it needs.
-Rate limits, the audit log and approvals come in later steps of the plan.
+limit the damage, so give each client only the secrets and routes it needs. The
+rate limit stops a flood, and the audit log shows what was done. Approvals come
+in a later step of the plan.
+
+### See what happened
+
+Every request through Valet leaves one entry, allowed or not:
+
+```sh
+valetctl audit tail
+valetctl audit tail --client laptop --follow
+```
+
+An entry has the time, the client, the method, host and path, the secret names,
+the decision and the destination's status. It never has a secret value, a query
+string or a body. Entries are kept for 90 days.
+
+A client over its limit (`--rate-limit`, 60 requests per minute unless you change
+it) gets `429` with a `Retry-After` header.
 
 ### Use Valet from Go
 
