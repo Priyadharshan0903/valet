@@ -16,6 +16,9 @@ import (
 
 const usage = `Usage: valetctl <command>
 
+Use secrets:
+  run -- COMMAND [ARGS]                 run a command whose API calls go through Valet
+
 Secrets:
   secret set NAME --host HOST [flags]   store a new secret, or rotate it
   secret list                           list secrets, never their values
@@ -32,6 +35,7 @@ type cli struct {
 	stdout io.Writer
 	stderr io.Writer
 	getenv func(string) string
+	env    []string // the whole environment, for "run"
 
 	// readHidden reads a line without showing it. It is nil when stdin is not a
 	// terminal.
@@ -41,11 +45,16 @@ type cli struct {
 // errUsage means the command line was wrong and the reason is already printed.
 var errUsage = errors.New("usage")
 
+// exitCode ends valetctl with the exit code of the command that "run" started.
+type exitCode int
+
+func (c exitCode) Error() string { return fmt.Sprintf("exit status %d", int(c)) }
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	c := &cli{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv}
+	c := &cli{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, env: os.Environ()}
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		c.readHidden = func() ([]byte, error) { return term.ReadPassword(fd) }
 	}
@@ -55,9 +64,12 @@ func main() {
 }
 
 // run returns the exit code: 0 for success, 1 for a failure, 2 for a wrong
-// command line.
+// command line, or whatever the command started by "run" returned.
 func (c *cli) run(ctx context.Context, args []string) int {
 	err := c.dispatch(ctx, args)
+	if code, ok := errors.AsType[exitCode](err); ok {
+		return int(code)
+	}
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 		return 0
@@ -74,6 +86,8 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 		return c.usageError("a command is required")
 	}
 	switch args[0] {
+	case "run":
+		return c.runCommand(ctx, args[1:])
 	case "secret":
 		return c.secret(ctx, args[1:])
 	case "help", "-h", "-help", "--help":
