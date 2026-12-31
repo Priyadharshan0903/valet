@@ -11,19 +11,21 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/Priyadharshan0903/valet/internal/policy"
+	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
+	"github.com/Priyadharshan0903/valet/internal/ssrf/ssrftest"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
 const (
-	devToken  = "dev-TESTONLY-0000000000000000000000"
+	testToken = "TESTONLY-access-token"
 	githubKey = "ghp_TESTONLY000000000000000000000000000"
 	openKey   = "open-TESTONLY+/key="
 )
@@ -54,7 +56,7 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	}))
 	t.Cleanup(srv.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	f.h = New(auth.NewDevClient(devToken), vault.NewOpener(f.secrets), transportTo(t, srv, log), log)
+	f.h = New(login{}, vault.NewOpener(f.secrets), ssrftest.Transport(srv, log), log)
 
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
 		AllowedHosts:   []string{"example.com"},
@@ -65,24 +67,14 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	return f
 }
 
-// transportTo is the real guarded transport. Every name resolves to a public
-// address, and only the last step, the TCP dial, goes to srv.
-func transportTo(t *testing.T, srv *httptest.Server, log *slog.Logger) *ssrf.Transport {
-	t.Helper()
-	return ssrf.New(ssrf.Config{
-		Log:      log,
-		Resolver: resolverFunc(func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("140.82.112.6")} }),
-		RootCAs:  srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
-		},
-	})
-}
+// login knows one client. Real tokens and proofs are tested in internal/auth.
+type login struct{}
 
-type resolverFunc func() []netip.Addr
-
-func (f resolverFunc) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
-	return f(), nil
+func (login) Authenticate(r *http.Request) (auth.Client, error) {
+	if r.Header.Get("Authorization") != "DPoP "+testToken {
+		return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required.")
+	}
+	return auth.Client{ID: "cli_test", Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY"}}}, nil
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
@@ -105,7 +97,7 @@ func (f *fixture) send(c call) *httptest.ResponseRecorder {
 		f.t.Fatal(err)
 	}
 	r := httptest.NewRequest("POST", "/v1/proxy", bytes.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+devToken)
+	r.Header.Set("Authorization", "DPoP "+testToken)
 	rec := httptest.NewRecorder()
 	f.h.ServeHTTP(rec, r)
 	return rec
@@ -248,7 +240,7 @@ func TestRefusedRequestsNeverReachTheDestination(t *testing.T) {
 
 func TestIdentityComesFirst(t *testing.T) {
 	f := newFixture(t, hello)
-	for _, header := range []string{"", "Bearer wrong"} {
+	for _, header := range []string{"", "DPoP wrong"} {
 		r := httptest.NewRequest("POST", "/v1/proxy", strings.NewReader("not even JSON"))
 		r.Header.Set("Authorization", header)
 		rec := httptest.NewRecorder()
@@ -259,7 +251,7 @@ func TestIdentityComesFirst(t *testing.T) {
 	}
 	// A2: a client ID in the body is not a field at all.
 	r := httptest.NewRequest("POST", "/v1/proxy", strings.NewReader(`{"method":"GET","url":"https://example.com/user","client_id":"admin"}`))
-	r.Header.Set("Authorization", "Bearer "+devToken)
+	r.Header.Set("Authorization", "DPoP "+testToken)
 	rec := httptest.NewRecorder()
 	f.h.ServeHTTP(rec, r)
 	if rec.Code != http.StatusBadRequest {
@@ -375,7 +367,7 @@ func TestInternalDestinationIsRefused(t *testing.T) {
 	f := newFixture(t, hello)
 	f.h.transport = ssrf.New(ssrf.Config{
 		Log:      slog.New(slog.DiscardHandler),
-		Resolver: resolverFunc(func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("169.254.169.254")} }),
+		Resolver: ssrftest.Resolver("169.254.169.254"),
 	})
 	rec := f.send(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "destination_not_allowed") || strings.Contains(rec.Body.String(), "169.254") {
