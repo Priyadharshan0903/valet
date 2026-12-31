@@ -9,6 +9,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
+	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -18,7 +19,7 @@ type app struct {
 	keys      vault.KeyProvider
 	store     vault.SecretStore
 	auth      auth.Authenticator
-	transport http.RoundTripper // makes every call to a destination
+	transport *ssrf.Transport // makes every call to a destination
 }
 
 func (a *app) routes() http.Handler {
