@@ -71,7 +71,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	srv, err := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db, ClientSecret: clientSecret(cfg.Login)})
+	srv, err := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db, ClientSecret: clientSecret(cfg.Login), NtfyTopic: ntfyTopic(cfg)})
 	if err != nil {
 		return err
 	}
@@ -107,30 +107,41 @@ func newKeyProvider(ctx context.Context, cfg config.Config, logger *slog.Logger)
 	}
 }
 
-// clientSecret reads the secret of the GitHub OAuth app from Parameter Store at
-// the first login and keeps it. In dev it comes from the environment.
+// clientSecret returns the secret of the GitHub OAuth app.
 func clientSecret(l *config.Login) func(context.Context) (string, error) {
 	if l == nil {
 		return nil
 	}
+	return parameter(l.ClientSecret, l.ClientSecretParam)
+}
+
+func ntfyTopic(cfg config.Config) func(context.Context) (string, error) {
+	if cfg.NtfyURL == "" && cfg.NtfyURLParam == "" {
+		return nil
+	}
+	return parameter(cfg.NtfyURL, cfg.NtfyURLParam)
+}
+
+// parameter returns value, or else reads name from Parameter Store at the first
+// call and keeps it.
+func parameter(value, name string) func(context.Context) (string, error) {
 	var mu sync.Mutex
-	secret := l.ClientSecret
 	return func(ctx context.Context) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if secret != "" {
-			return secret, nil
+		if value != "" {
+			return value, nil
 		}
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
 			return "", fmt.Errorf("load AWS config: %w", err)
 		}
-		out, err := ssm.NewFromConfig(awsCfg).GetParameter(ctx, &ssm.GetParameterInput{Name: &l.ClientSecretParam, WithDecryption: aws.Bool(true)})
+		out, err := ssm.NewFromConfig(awsCfg).GetParameter(ctx, &ssm.GetParameterInput{Name: &name, WithDecryption: aws.Bool(true)})
 		if err != nil {
-			return "", fmt.Errorf("read %s from Parameter Store: %w", l.ClientSecretParam, err)
+			return "", fmt.Errorf("read %s from Parameter Store: %w", name, err)
 		}
-		secret = strings.TrimSpace(aws.ToString(out.Parameter.Value))
-		return secret, nil
+		value = strings.TrimSpace(aws.ToString(out.Parameter.Value))
+		return value, nil
 	}
 }
 

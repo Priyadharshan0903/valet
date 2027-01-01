@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -39,6 +40,14 @@ func (c *cli) runCommand(ctx context.Context, args []string) error {
 	broker, err := c.sdkClient(*name)
 	if err != nil {
 		return err
+	}
+	broker.OnApproval = func(id string, req valet.ProxyRequest) {
+		host := ""
+		if u, err := url.Parse(req.URL); err == nil {
+			host = u.Host
+		}
+		fmt.Fprintf(c.stderr, "valetctl: %s %s waits for your approval in the dashboard, for up to %.0f minutes (%s)\n",
+			req.Method, host, broker.ApprovalWait.Minutes(), id)
 	}
 	code, err := runner.Run(ctx, runner.Options{
 		Broker: broker, Command: fs.Args(), Env: c.env,

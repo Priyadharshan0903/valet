@@ -37,6 +37,7 @@ type Error struct {
 	Code       string
 	Detail     string
 	RetryAfter time.Duration // set with "rate_limited"
+	ApprovalID string        // set if the owner denied the request or did not answer in time
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("valet: %s (%s)", e.Detail, e.Code) }
@@ -47,6 +48,13 @@ type Client struct {
 	key  *Key
 	http *http.Client
 	now  func() time.Time
+
+	// ApprovalWait is how long Proxy waits when a request needs the owner's
+	// approval. New sets it to 5 minutes. Change it before the first call.
+	ApprovalWait time.Duration
+	// OnApproval, if set, is called when a request starts to wait. Set it before the
+	// first call.
+	OnApproval func(approvalID string, req ProxyRequest)
 
 	mu      sync.Mutex
 	token   string
@@ -60,7 +68,7 @@ func New(baseURL string, key *Key) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("valet: %w", err)
 	}
-	return &Client{base: base, key: key, now: time.Now, http: &http.Client{
+	return &Client{base: base, key: key, now: time.Now, ApprovalWait: 5 * time.Minute, http: &http.Client{
 		Timeout: 30 * time.Second,
 		// Valet never redirects, and a redirect would carry credentials away.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -71,39 +79,101 @@ func New(baseURL string, key *Key) (*Client, error) {
 // value.
 func (c *Client) Catalog(ctx context.Context) ([]CatalogEntry, error) {
 	var out []CatalogEntry
-	return out, c.call(ctx, http.MethodGet, "/v1/catalog", nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/catalog", "", nil, &out)
 }
 
 // Proxy sends one request through Valet. Write {{secret:NAME}} where the key
 // belongs. An answer of the destination, whatever its status, is not an error.
+//
+// If the request needs the owner's approval, Proxy waits for it and then sends the
+// same request again.
 func (c *Client) Proxy(ctx context.Context, req ProxyRequest) (*ProxyResponse, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
 	out := new(ProxyResponse)
-	if err := c.call(ctx, http.MethodPost, "/v1/proxy", body, out); err != nil {
+	err = c.call(ctx, http.MethodPost, "/v1/proxy", "", body, out)
+	if w, ok := errors.AsType[*waiting](err); ok {
+		if c.OnApproval != nil {
+			c.OnApproval(w.ApprovalID, req)
+		}
+		if err = c.waitForApproval(ctx, w.ApprovalID); err == nil {
+			err = c.call(ctx, http.MethodPost, "/v1/proxy", w.ApprovalID, body, out)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
+// waiting is Valet's 202: nothing was forwarded yet.
+type waiting struct{ api.ApprovalPending }
+
+func (w *waiting) Error() string { return "valet: the request waits for the owner's approval" }
+
+const (
+	firstPoll = time.Second
+	maxPoll   = 5 * time.Second
+)
+
+// waitForApproval returns nil once the owner has approved.
+func (c *Client) waitForApproval(ctx context.Context, id string) error {
+	refused := func(code, detail string) error {
+		return &Error{Status: http.StatusForbidden, Code: code, Detail: detail + " (approval " + id + ").", ApprovalID: id}
+	}
+	timeout := time.NewTimer(c.ApprovalWait)
+	defer timeout.Stop()
+	for delay := firstPoll; ; delay = min(delay*3/2, maxPoll) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout.C:
+			return refused("approval_timeout", fmt.Sprintf("The owner did not approve the request within %s", c.ApprovalWait))
+		case <-time.After(delay):
+		}
+		var out api.ApprovalStatus
+		err := c.call(ctx, http.MethodGet, "/v1/approvals/"+url.PathEscape(id), "", nil, &out)
+		if e, ok := errors.AsType[*Error](err); ok {
+			if e.Code == "rate_limited" {
+				continue
+			}
+			return err
+		}
+		if err != nil {
+			continue // one lost connection must not end a wait of minutes
+		}
+		switch out.Status {
+		case "pending":
+		case "approved":
+			return nil
+		case "denied":
+			return refused("approval_denied", "The owner denied the request")
+		case "expired":
+			return refused("approval_expired", "The approval expired before the owner decided")
+		default:
+			return refused("approval_used", "The approval was already used")
+		}
+	}
+}
+
 // call sends a request with an access token. After a 401 it tries once more,
 // with a new token and a new proof. That is safe for any request, because a 401
-// means that nothing was forwarded.
-func (c *Client) call(ctx context.Context, method, path string, body []byte, out any) error {
+// means that nothing was forwarded and no approval was spent.
+func (c *Client) call(ctx context.Context, method, path, approvalID string, body []byte, out any) error {
 	token, err := c.accessToken(ctx, "")
 	if err != nil {
 		return err
 	}
-	err = c.send(ctx, method, path, token, body, out)
+	err = c.send(ctx, method, path, token, approvalID, body, out)
 	if e, ok := errors.AsType[*Error](err); !ok || e.Status != http.StatusUnauthorized {
 		return err
 	}
 	if token, err = c.accessToken(ctx, token); err != nil {
 		return err
 	}
-	return c.send(ctx, method, path, token, body, out)
+	return c.send(ctx, method, path, token, approvalID, body, out)
 }
 
 // accessToken returns a live token, but never the refused one. It gets a new
@@ -125,7 +195,7 @@ func (c *Client) accessToken(ctx context.Context, refused string) (string, error
 		return "", err
 	}
 	var out api.TokenResponse
-	if err := c.send(ctx, http.MethodPost, path, "", body, &out); err != nil {
+	if err := c.send(ctx, http.MethodPost, path, "", "", body, &out); err != nil {
 		return "", err
 	}
 	c.token, c.expires = out.AccessToken, c.now().Add(time.Duration(out.ExpiresIn)*time.Second)
@@ -134,7 +204,7 @@ func (c *Client) accessToken(ctx context.Context, refused string) (string, error
 
 // send makes one request with a new DPoP proof and decodes the answer into out.
 // A refusal becomes an *Error.
-func (c *Client) send(ctx context.Context, method, path, token string, body []byte, out any) error {
+func (c *Client) send(ctx context.Context, method, path, token, approvalID string, body []byte, out any) error {
 	target := c.base.String() + path
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
@@ -148,6 +218,9 @@ func (c *Client) send(ctx context.Context, method, path, token string, body []by
 	if token != "" {
 		req.Header.Set("Authorization", dpop.Scheme+" "+token)
 	}
+	if approvalID != "" {
+		req.Header.Set(api.ApprovalHeader, approvalID)
+	}
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -159,6 +232,13 @@ func (c *Client) send(ctx context.Context, method, path, token string, body []by
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return err
+	}
+	if resp.StatusCode == http.StatusAccepted {
+		w := new(waiting)
+		if err := json.Unmarshal(raw, &w.ApprovalPending); err != nil || w.ApprovalID == "" {
+			return errors.New("valet: unexpected answer to a request that needs approval")
+		}
+		return w
 	}
 	if resp.StatusCode != http.StatusOK {
 		var p api.Problem

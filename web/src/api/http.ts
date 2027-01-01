@@ -94,8 +94,7 @@ export function createHttpApi(base: string): AdminApi {
     updateScope: (id, scope) => call("PATCH", `/admin/clients/${enc(id)}/scope`, scope),
     revokeClient: (id) => call("POST", `/admin/clients/${enc(id)}/revoke`),
 
-    // The Go API gets these in phase 9. Until then HAS_APPROVALS hides the screen.
-    listApprovals: async () => [],
+    listApprovals: () => call("GET", "/admin/approvals"),
     approve: (id) => call("POST", `/admin/approvals/${enc(id)}/approve`),
     deny: (id) => call("POST", `/admin/approvals/${enc(id)}/deny`),
 

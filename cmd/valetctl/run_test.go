@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Priyadharshan0903/valet/internal/valettest"
+	"github.com/Priyadharshan0903/valet/internal/vault"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
@@ -30,14 +31,23 @@ func TestRunCommand(t *testing.T) {
 		}
 	}
 	run := func(args ...string) (int, string, string) {
-		var out, errOut bytes.Buffer
+		var out bytes.Buffer
+		errOut, err := os.CreateTemp(t.TempDir(), "") // a file, because the command and valetctl both write to it
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer errOut.Close()
 		env := map[string]string{"VALET_URL": srv.URL, "HOME": home, "PATH": os.Getenv("PATH")}
-		c := &cli{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(k string) string { return env[k] }}
+		c := &cli{stdin: strings.NewReader(""), stdout: &out, stderr: errOut, getenv: func(k string) string { return env[k] }}
 		for k, v := range env {
 			c.env = append(c.env, k+"="+v)
 		}
 		code := c.run(context.Background(), append([]string{"run"}, args...))
-		return code, out.String(), errOut.String()
+		printed, err := os.ReadFile(errOut.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code, out.String(), string(printed)
 	}
 	check := func(name string, wantCode int, wantErr string, args ...string) {
 		t.Helper()
@@ -55,6 +65,11 @@ func TestRunCommand(t *testing.T) {
 		t.Errorf("exit %d, output %s, stderr %s; want exit 5 and only placeholders", code, out, errOut)
 	}
 	check("command not found", 127, "cannot start", "--", "no-such-command-TESTONLY")
+
+	srv.SetSecret(t, "GITHUB_TOKEN", valettest.RealKey, vault.Policy{AllowedHosts: []string{"example.com"}, ApprovalRoutes: []string{"DELETE /repos/*"}})
+	go srv.Decide(t, false)
+	check("a call that waits", 0, "DELETE example.com waits for your approval in the dashboard", "--",
+		"sh", "-c", `curl -sS -X DELETE https://example.com/repos/app -H "Authorization: Bearer $GITHUB_TOKEN"`)
 
 	addKey("stranger", false)
 	check("several keys", 1, "--client: laptop, stranger", "--", "true")

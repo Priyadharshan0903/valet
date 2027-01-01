@@ -2,7 +2,11 @@
 // the server and by its clients.
 package api
 
-import "github.com/Priyadharshan0903/valet/internal/problem"
+import (
+	"time"
+
+	"github.com/Priyadharshan0903/valet/internal/problem"
+)
 
 const (
 	EncodingUTF8   = "utf8"
@@ -36,6 +40,23 @@ type ProxyResponse struct {
 	Body         string              `json:"body"`
 	BodyEncoding string              `json:"body_encoding"`
 	RequestID    string              `json:"request_id"`
+}
+
+// ApprovalHeader names the approval on the second try of POST /v1/proxy.
+const ApprovalHeader = "Valet-Approval"
+
+// ApprovalPending is the 202 of POST /v1/proxy: the request waits for the owner.
+// Once it is approved, send the same request again with ApprovalHeader.
+type ApprovalPending struct {
+	ApprovalID string    `json:"approval_id"`
+	StatusURL  string    `json:"status_url"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// ApprovalStatus is the answer of GET /v1/approvals/{id}: pending, approved,
+// denied, used or expired.
+type ApprovalStatus struct {
+	Status string `json:"status"`
 }
 
 // Problem is how every error comes back.

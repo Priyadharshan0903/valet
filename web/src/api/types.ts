@@ -50,6 +50,16 @@ export interface Approval {
   method: string;
   host: string;
   path: string;
+  /** without the "?" */
+  query: string;
+  /** one "Name: value" per line; empty once decided */
+  headers: string;
+  headers_cut: boolean;
+  /** start of the body, with unusual characters written out; empty once decided */
+  body: string;
+  /** size of the whole body in bytes */
+  body_size: number;
+  body_cut: boolean;
   status: ApprovalStatus;
   created_at: string;
   expires_at: string;

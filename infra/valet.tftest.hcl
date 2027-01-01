@@ -81,3 +81,28 @@ run "the_dashboard_can_be_turned_on" {
     error_message = "the owner must reach Valet"
   }
 }
+
+run "alerts_need_the_dashboard" {
+  command = plan
+  variables {
+    approval_alerts = true
+  }
+  expect_failures = [var.approval_alerts]
+}
+
+run "alerts_read_one_more_parameter" {
+  command = plan
+  variables {
+    github_client_id = "client"
+    github_owner_id  = 4242
+    approval_alerts  = true
+  }
+  assert {
+    condition     = aws_lambda_function.valet.environment[0].variables.VALET_NTFY_URL_PARAM == "/valet/ntfy-url"
+    error_message = "the topic must reach Valet as the name of a parameter"
+  }
+  assert {
+    condition     = length(local.parameters) == 2
+    error_message = "the role may read both parameters"
+  }
+}

@@ -9,7 +9,7 @@
 // Node runs this file as it is. It must not import anything that needs Vite.
 
 import { createHttpApi } from "./http.ts";
-import type { AdminApi, AuditEntry, Client, Passkey, SecretMeta, SecretPolicy, Session } from "./types.ts";
+import type { AdminApi, Approval, AuditEntry, Client, Passkey, SecretMeta, SecretPolicy, Session } from "./types.ts";
 
 type Method = keyof AdminApi;
 interface Example<M extends Method> {
@@ -37,9 +37,16 @@ const entry: AuditEntry = {
   id: "req_1", ts: when, client_id: client.client_id, client_name: "laptop", secret_names: ["GITHUB_TOKEN"], method: "GET",
   host: "api.github.com", path: "/user", decision: "allowed", upstream_status: 200, latency_ms: 12, source_ip: "192.0.2.1",
 };
+// The Go test puts the ID of a waiting request in the place of "APPROVAL".
+const approval: Approval = {
+  approval_id: "APPROVAL", client_id: client.client_id, client_name: "laptop", secret_names: ["GITHUB_TOKEN"], method: "DELETE",
+  host: "api.github.com", path: "/repos/me/app", query: "", headers: "", headers_cut: false, body: "", body_size: 0, body_cut: false, status: "pending",
+  created_at: when, expires_at: when,
+};
 const added: Omit<Passkey, "last_used_at"> = { id: "AAAA", name: "Laptop", created_at: when };
 
-// In an order in which each call works after the ones before it.
+// login() is not here, because it leaves the page. The order is one in which each
+// call works after the ones before it.
 const examples = {
   getSession: example("getSession", [], session),
   addPasskey: example("addPasskey", ["Laptop", "CODE"], { ...added, last_used_at: null }, { answers: ["ANY", added] }),
@@ -62,12 +69,12 @@ const examples = {
     total: 1, allowed: 1, denied: 0, pending: 0,
     days: [{ day: "2026-01-02", total: 1, denied: 0 }], hours: [{ weekday: 4, hour: 3, total: 1, denied: 0 }],
   }),
+  approve: example("approve", ["APPROVAL"], { ...approval, status: "approved" }),
+  deny: example("deny", ["APPROVAL"], { ...approval, status: "denied" }),
+  listApprovals: example("listApprovals", [], [approval]),
   deleteSecret: example("deleteSecret", [secret.name], undefined),
   logout: example("logout", [], undefined),
-} satisfies { [M in Exclude<Method, NotYet>]: Example<M> };
-
-/** login() leaves the page. Approvals come in phase 9. */
-type NotYet = "login" | "listApprovals" | "approve" | "deny";
+} satisfies { [M in Exclude<Method, "login">]: Example<M> };
 
 /* ---------- Recording ---------- */
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Approval, type ApprovalStatus } from "../api";
 import { BrandIcon } from "../components/BrandIcon";
 import { useStepUp } from "../components/StepUp";
@@ -6,10 +6,31 @@ import { useToast } from "../components/Toast";
 import { Badge, Method, Button, Chips, EmptyState, ErrorState, PageHeader, T, TableSkeleton, Tabs, type Tone } from "../components/ui";
 import { useAsync } from "../lib/useAsync";
 import { relTime } from "../lib/validate";
+import s from "./Approvals.module.css";
 
 const TONE: Record<ApprovalStatus, Tone> = {
   pending: "warn", approved: "ok", used: "neutral", denied: "bad", expired: "neutral",
 };
+
+/** Headers and the start of the body. It is all text, so nothing in it can act on the page. */
+function Details({ of: a }: { of: Approval }) {
+  return (
+    <>
+      <pre className={s.body}>{a.headers}</pre>
+      {a.headers_cut && <div className={s.cut} role="note">These are not all headers. Deny the request if you did not expect that.</div>}
+      {a.body_size === 0 ? <div className={T.hint}>No body</div> : <Body of={a} />}
+    </>
+  );
+}
+
+function Body({ of: a }: { of: Approval }) {
+  return (
+    <>
+      <pre className={s.body}>{a.body}</pre>
+      {a.body_cut && <div className={s.cut} role="note">This is only a part. The whole body has {a.body_size.toLocaleString()} bytes.</div>}
+    </>
+  );
+}
 
 export function ApprovalsPage() {
   const list = useAsync(() => api.listApprovals());
@@ -17,6 +38,13 @@ export function ApprovalsPage() {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<"pending" | "history">("pending");
+
+  // Requests come in while the page is open, and an agent is waiting on the other end.
+  const { reload } = list;
+  useEffect(() => {
+    const timer = setInterval(reload, 5000);
+    return () => clearInterval(timer);
+  }, [reload]);
 
   async function decide(a: Approval, verdict: "approve" | "deny") {
     setBusy(a.approval_id);
@@ -68,7 +96,8 @@ export function ApprovalsPage() {
                           <div className={T.req}>
                             <BrandIcon host={a.host} size={18} />
                             <div>
-                              <Method>{a.method}</Method> <span className="mono">{a.host}{a.path}</span>
+                              <Method>{a.method}</Method> <span className="mono">{a.host}{a.path}{a.query && `?${a.query}`}</span>
+                              <Details of={a} />
                               <div className={T.hint}><span className="mono">{a.approval_id}</span></div>
                             </div>
                           </div>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, IS_MOCK, type Session } from "../api";
-import { goBack, navigate, ROUTES, type RouteId } from "../lib/router";
+import { goBack, navigate, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { PasskeysModal } from "./Passkeys";
 import { Button } from "./ui";
@@ -291,7 +291,7 @@ export function Shell({
           {SECTIONS.map((sec, i) => (
             <div key={i} className={s.section}>
               {sec.label && <span className={s.sectionLabel}>{sec.label}</span>}
-              {sec.routes.filter((id) => ROUTES.includes(id)).map((id) => (
+              {sec.routes.map((id) => (
                 <a
                   key={id}
                   href={`#/${id}`}

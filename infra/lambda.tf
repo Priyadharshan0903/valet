@@ -1,9 +1,14 @@
 locals {
   dashboard = var.github_client_id != ""
 
-  # You store the secret by hand, see README.md. If Terraform made it, the value
+  # You store both by hand, see README.md. If Terraform made it, the value
   # would end up in the state file.
   client_secret_param = "/valet/github-client-secret"
+  ntfy_url_param      = "/valet/ntfy-url"
+  parameters = concat(
+    local.dashboard ? [local.client_secret_param] : [],
+    var.approval_alerts ? [local.ntfy_url_param] : [],
+  )
 }
 
 data "archive_file" "lambda" {
@@ -35,6 +40,8 @@ resource "aws_lambda_function" "valet" {
       VALET_GITHUB_CLIENT_ID           = var.github_client_id
       VALET_GITHUB_OWNER_ID            = tostring(var.github_owner_id)
       VALET_GITHUB_CLIENT_SECRET_PARAM = local.client_secret_param
+      } : {}, var.approval_alerts ? {
+      VALET_NTFY_URL_PARAM = local.ntfy_url_param
     } : {})
   }
 
@@ -87,10 +94,10 @@ data "aws_iam_policy_document" "lambda" {
   }
 
   dynamic "statement" {
-    for_each = local.dashboard ? [1] : []
+    for_each = length(local.parameters) > 0 ? [1] : []
     content {
       actions   = ["ssm:GetParameter"]
-      resources = ["arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.client_secret_param}"]
+      resources = [for p in local.parameters : "arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${p}"]
     }
   }
 }

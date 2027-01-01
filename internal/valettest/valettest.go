@@ -14,7 +14,9 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/login"
@@ -47,7 +49,9 @@ type Server struct {
 // Start runs Valet until the test ends.
 func Start(t *testing.T, destination http.HandlerFunc) *Server {
 	t.Helper()
-	return start(t, "127.0.0.1:0", "", destination)
+	s := start(t, "127.0.0.1:0", "http://localhost:5173", destination)
+	s.SetSecret(t, "GITHUB_TOKEN", RealKey, vault.Policy{AllowedHosts: []string{ssrftest.Host}, AllowedRoutes: []string{"GET /user"}})
+	return s
 }
 
 // OwnerID is the GitHub account that may sign in to the dashboard.
@@ -74,29 +78,30 @@ func start(t *testing.T, addr, dashboard string, destination http.Handler) *Serv
 		t.Fatal(err)
 	}
 	public := &url.URL{Scheme: "http", Host: listener.Addr().String()}
-	options := server.Options{Config: config.Config{Env: config.EnvDev, Local: true, PublicURL: public}, Log: slog.New(slog.DiscardHandler), Keys: keys}
-	if dashboard != "" {
-		github := &logintest.GitHub{UserID: OwnerID}
-		page := httptest.NewServer(github)
-		t.Cleanup(page.Close)
+	app, err := url.Parse(dashboard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	github := &logintest.GitHub{UserID: OwnerID}
+	page := httptest.NewServer(github)
+	t.Cleanup(page.Close)
+	if destination == nil {
 		destination = github
-		app, err := url.Parse(dashboard)
-		if err != nil {
-			t.Fatal(err)
-		}
 		public.Host = "localhost:" + public.Port() // the same site as the dashboard
-		options.Config.Login = &config.Login{
-			Domain: app.Hostname(), Dashboard: app, Callback: public.JoinPath(config.CallbackPath),
-			GitHubClientID: logintest.ClientID, GitHubOwnerID: OwnerID,
-		}
-		options.ClientSecret = func(context.Context) (string, error) { return logintest.ClientSecret, nil }
-		options.GitHub = login.GitHub{AuthURL: page.URL + "/authorize", TokenURL: "https://example.com/token", UserURL: "https://example.com/user"}
 	}
 	upstream := httptest.NewTLSServer(destination)
 	t.Cleanup(upstream.Close)
-	options.Transport = ssrftest.Transport(upstream, options.Log)
 
-	srv, err := server.New(options)
+	log := slog.New(slog.DiscardHandler)
+	srv, err := server.New(server.Options{
+		Config: config.Config{Env: config.EnvDev, Local: true, PublicURL: public, Login: &config.Login{
+			Domain: app.Hostname(), Dashboard: app, Callback: public.JoinPath(config.CallbackPath),
+			GitHubClientID: logintest.ClientID, GitHubOwnerID: OwnerID,
+		}},
+		Log: log, Keys: keys, Transport: ssrftest.Transport(upstream, log),
+		ClientSecret: func(context.Context) (string, error) { return logintest.ClientSecret, nil },
+		GitHub:       login.GitHub{AuthURL: page.URL + "/authorize", TokenURL: "https://example.com/token", UserURL: "https://example.com/user"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,10 +111,6 @@ func start(t *testing.T, addr, dashboard string, destination http.Handler) *Serv
 	front.Listener = listener
 	front.Start()
 	t.Cleanup(front.Close)
-	if dashboard != "" {
-		return s
-	}
-	s.SetSecret(t, "GITHUB_TOKEN", RealKey, vault.Policy{AllowedHosts: []string{ssrftest.Host}, AllowedRoutes: []string{"GET /user"}})
 	return s
 }
 
@@ -122,6 +123,28 @@ func (s *Server) SetSecret(t *testing.T, name, value string, p vault.Policy) {
 	if _, _, err := s.Secrets.Set(context.Background(), name, []byte(value), &p); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Decide answers the next request that waits for approval, as the owner would.
+func (s *Server) Decide(t *testing.T, approve bool) {
+	t.Helper()
+	ctx := context.Background()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		all, err := s.Approvals.List(ctx)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, a := range all {
+			if a.Status == approval.Pending {
+				if _, err := s.Approvals.Decide(ctx, a.ID, approve); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+		}
+	}
+	t.Error("no request asked for approval")
 }
 
 // Register adds a client that may use GITHUB_TOKEN.

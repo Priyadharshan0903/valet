@@ -132,7 +132,10 @@ All tables are prefixed `valet_`. TTL attribute is `expires_at` (epoch seconds) 
 **`valet_dpop_replay`** (PK `jti`, TTL 5 min): seen DPoP proof IDs. Conditional put; if it exists, reject as replay.
 
 **`valet_approvals`** (PK `approval_id`, TTL 15 min)
-- `client_id`, `request_hash` (SHA-256 over method, URL, header names, body hash, secret names), `status` (`pending` | `approved` | `denied` | `used`), `decided_at`
+- `client_id`, `client_name`, `request_hash`, `status` (`pending` | `approved` | `denied` | `used`), `created_at`, `decided_at`
+- `request_hash`: SHA-256 over client, method, full URL, every forwarded header with its value, body and secret names. Each part comes after its length, so that two different requests never give the same input.
+- What the owner sees: `secret_names`, `method`, `host`, `path`, `query`, the headers and the body (the first 2 KB of each, known key formats masked, invisible characters written out). Headers count because one can change what a request does, such as `Stripe-Account`. Headers and body are removed when the owner decides.
+- One extra record per client (`open#<client_id>`) lists its waiting requests, so the limit of 5 holds even for requests that arrive together.
 
 **`valet_audit`** (PK `client_id`, SK `ts#request_id`, TTL 90 days; index `by_day` with PK UTC day and the same SK, to list all clients)
 - `secret_names`, `method`, `host`, `path`, `decision` (`allowed` | `denied:<code>` | `pending_approval`), `upstream_status`, `latency_ms`, `source_ip`
@@ -197,10 +200,10 @@ Errors use `application/problem+json` (RFC 9457) with a stable `code` field. Unk
 }
 ```
 - Response: `{ "status": 201, "headers": { "Content-Type": ["application/json"] }, "body": "...", "body_encoding": "utf8|base64", "request_id": "..." }`. Each response header holds a list, because some repeat (`Set-Cookie`).
-- Approval needed: `202 { "approval_id": "...", "status_url": "/v1/approvals/<id>" }`. After approval, the client resends the identical request with header `Valet-Approval: <approval_id>`. Valet checks the request hash matches, then marks the approval `used` (single use).
+- Approval needed: `202 { "approval_id": "...", "status_url": "/v1/approvals/<id>", "expires_at": "..." }`. After approval, the client resends the identical request with header `Valet-Approval: <approval_id>`. Valet runs every check again, compares the request hash, and marks the approval `used` in one conditional write before it forwards the request. If the destination then fails, the approval is still spent. Without a dashboard, these routes answer 403 `approval_required`.
 - Limits: request body <= 1 MB, upstream response <= 4 MB, total time <= 25 s (API Gateway limit is 30 s). Lambda caps its whole response at 6 MB and base64 adds a third, which is why the limit is 4 MB. Use `base64` when the body is not valid UTF-8 or is over 1 MB.
 
-**`GET /v1/approvals/{id}`**: `{ "status": "pending|approved|denied|expired" }`
+**`GET /v1/approvals/{id}`**: `{ "status": "pending|approved|denied|used|expired" }`. Only the client that made the request can see it; others get 404. At most 120 calls per minute, apart from the client's own limit.
 
 ### 6.2 Admin API (`/admin/*` and `/cli/admin/*`)
 
@@ -213,7 +216,7 @@ The same handlers are mounted under two prefixes. `valetctl` uses `/cli/admin/*`
 - `GET /admin/clients`, `POST /admin/clients` **[passkey]** (registers public JWK + scope)
 - `PATCH /admin/clients/{id}/scope` **[passkey]** when widening scope; narrowing needs no passkey
 - `POST /admin/clients/{id}/revoke`: **no passkey on purpose.** Sets `status=disabled`, bumps `token_version`. Revoking must be one click.
-- `GET /admin/approvals`, `POST /admin/approvals/{id}/approve` **[passkey]**, `POST /admin/approvals/{id}/deny`
+- `GET /admin/approvals`, `POST /admin/approvals/{id}/approve` **[passkey]**, `POST /admin/approvals/{id}/deny`. These exist only under `/admin`: the command line cannot check a passkey, and an agent on the owner's machine could run it.
 - `GET /admin/passkeys`: names and dates. `POST /admin/passkeys/options` and `POST /admin/passkeys` add one: the first needs the one-time code from `valetctl admin passkey-enroll`, every other one **[passkey]**. `POST /admin/passkeys/check/options` and `POST /admin/passkeys/check` are the check itself.
 - Only under `/cli/admin`: `POST /passkeys/code` and `DELETE /passkeys`, for `valetctl admin passkey-enroll` and `passkey-reset`. A stolen dashboard session must not reach them.
 - `GET /admin/audit?client_id=&secret=&decision=&day=&q=&cursor=&limit=`: newest first, **cursor-paged** (default 50, max 200). Filters run server-side. Returns `{ items, next_cursor, total }`; `next_cursor` is null on the last page. The dashboard loads pages on scroll (auto up to 500 rows, then a button). `decision` is `allowed`, `denied` or `pending_approval`; `day` is a local calendar date.
@@ -246,7 +249,7 @@ Other behaviour:
 - A rejection from Valet reaches the tool as its HTTP status, the problem+json body and a `Valet-Error: <code>` header.
 - Only HTTP/1.1 is offered on intercepted connections. `Upgrade` requests get 501.
 - If the parent shell already has `HTTPS_PROXY` set, the helper stops with a clear message. Proxy chaining is out of scope for v1.
-- When approval is needed (phase 9), the helper holds the connection, polls, then resends.
+- When approval is needed, the helper holds the connection for up to 5 minutes, polls, then resends. Without an answer the tool gets 403 `approval_timeout` with the approval ID.
 
 Known limits, to state in the README: tools that ignore proxy or CA variables will not work. Go programs on macOS (such as `gh`) may use the system keychain instead of `SSL_CERT_FILE`, so test them early. Tools that sign with the key (AWS SigV4) or encode it (`git push` over HTTPS) cannot use placeholders.
 
@@ -465,7 +468,7 @@ Issue 8a, login:
 
 Issue 8b, passkeys and going live:
 - [x] Passkey registration + step-up D4
-- [x] Screens: secrets (add, rotate, delete, edit policy, never show values), clients (create, scope, one-click revoke), audit log. Approvals stay hidden in live mode until phase 9
+- [x] Screens: secrets (add, rotate, delete, edit policy, never show values), clients (create, scope, one-click revoke), audit log, approvals
 - [x] CSP meta and safe rendering D6
 - [ ] Deploy to `app.<domain>` on GitHub Pages (prepared: the owner follows "Put the dashboard online" in `infra/README.md`)
 - **Done when:** every admin action works from the browser and passkey-gated actions fail without a fresh assertion.
@@ -481,9 +484,9 @@ UI-first progress (the screens were built early, against a mock API, so the back
 
 ### Phase 9: Human approval
 Concept: async approval flow.
-- [ ] `approval_routes` in secret policy; `202` flow; `Valet-Approval` replay header (H1, H2)
-- [ ] Notification to the owner (channel per open question Q4)
-- [ ] `sdk/go` and `valetctl run` wait for approval and resend
+- [x] `approval_routes` in secret policy; `202` flow; `Valet-Approval` replay header (H1, H2)
+- [x] Notification to the owner (ntfy, see Q4)
+- [x] `sdk/go` and `valetctl run` wait for approval and resend
 - **Done when:** a risky call pauses, gets approved with a passkey, then succeeds exactly once.
 
 ### Phase 10: Ship it
@@ -558,6 +561,6 @@ One repo, three independently deployable parts. Each has its own workflow, filte
 - Q1. Which domain? (`<domain>` above) It is a Terraform variable with no default, so nothing else waits for the answer.
 - Q2. GitHub OAuth app for dashboard login: owner creates it in phase 8; client secret stored where? (Proposal: SSM Parameter Store SecureString.)
 - Q3. Should any secret ever allow `body` or `query` placeholders in v1, or keep headers-only everywhere?
-- Q4. Approval notifications: email (SES), push (ntfy), or Telegram?
+- Q4. Approval notifications: answered, ntfy. The address of the topic is kept in Parameter Store.
 - Q5. Dashboard on GitHub Pages (meta CSP only) or S3 + CloudFront (real security headers, under $1/month)?
 - Q6. Client private key storage: a 0600 file (v1 default), or the macOS Keychain so other programs need permission to read it?

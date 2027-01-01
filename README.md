@@ -241,8 +241,32 @@ key, and a stolen proof cannot be used twice.
 DPoP does not stop an agent from misusing `valetctl run` while it is running. The
 helper signs whatever the agent sends. The secret's policy and the client's scope
 limit the damage, so give each client only the secrets and routes it needs. The
-rate limit stops a flood, and the audit log shows what was done. Approvals come
-in a later step of the plan.
+rate limit stops a flood, risky routes can wait for your approval, and the audit
+log shows what was done.
+
+### Approve risky calls yourself
+
+Mark the routes that need you. This one lets an agent read everything, but asks
+you before it deletes a repository:
+
+```sh
+valetctl secret policy GITHUB_TOKEN --approval-route "DELETE /repos/*/*"
+```
+
+The call then waits. With `valetctl run`, the tool just sees a slow request, for up
+to 5 minutes. You open Approvals in the dashboard, look at the method, address,
+headers and start of the body, and approve it with your passkey or deny it. An
+approval covers that one exact request, works once and lasts 15 minutes. A client
+can have 5 requests waiting.
+
+Approvals need the dashboard. Without it, these routes are closed. `valetctl` cannot
+approve anything, because an agent on your machine could run it.
+
+To get a push message when something waits, install [ntfy](https://ntfy.sh) on your
+phone, subscribe to a long random topic and set `VALET_NTFY_URL` to
+`https://ntfy.sh/<topic>`. The message has the client, the method, the host and a
+link to the dashboard. Anyone who knows the topic can read it, so keep it to
+yourself.
 
 ### See what happened
 
@@ -337,6 +361,8 @@ one is missing or unsafe.
 | `VALET_GITHUB_OWNER_ID` | your numeric GitHub ID | Only this account can sign in |
 | `VALET_GITHUB_CLIENT_SECRET_PARAM` | `/valet/github-client-secret` | Name of the SSM parameter that holds the client secret |
 | `VALET_GITHUB_CLIENT_SECRET` | the secret itself | Dev only, instead of the parameter |
+| `VALET_NTFY_URL_PARAM` | `/valet/ntfy-url` | Optional. Name of the SSM parameter that holds the address for approval alerts |
+| `VALET_NTFY_URL` | `https://ntfy.sh/<topic>` | Dev only, instead of the parameter |
 | `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
 ## Deploy to AWS

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/login/logintest"
 	"github.com/Priyadharshan0903/valet/internal/valettest"
@@ -69,7 +70,15 @@ func TestDashboardContract(t *testing.T) {
 			case strings.Contains(body, `"CODE"`):
 				body = strings.Replace(body, "CODE", enrollCode(t, srv), 1)
 			}
-			status, got := b.do(c.Method, strings.Replace(c.Path, "2026-01-02", today, 1), body)
+			path := strings.Replace(c.Path, "2026-01-02", today, 1)
+			if strings.Contains(path, "APPROVAL") {
+				a, err := srv.Approvals.Create(context.Background(), approval.Approval{ClientID: "cli_a", SecretNames: []string{"A"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				path = strings.Replace(path, "APPROVAL", a.ID, 1)
+			}
+			status, got := b.do(c.Method, path, body)
 			if status < 200 || status > 299 {
 				t.Fatalf("%s: %s %s answered %d %s", e.Name, c.Method, c.Path, status, got)
 			}

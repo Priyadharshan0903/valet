@@ -5,3 +5,4 @@ alert_email = "you@example.com"
 # For the dashboard login. Leave both out to run without it.
 # github_client_id = "<client id of your OAuth app>"
 # github_owner_id  = 12345 # your numeric user ID, not your name
+# approval_alerts  = true  # a push message when a request waits for you, see README.md

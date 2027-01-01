@@ -104,6 +104,21 @@ case set `VALET_AWS_REGION`.
 To change the secret later, run `put-parameter` with `--overwrite`, then deploy
 again so that Lambda reads it afresh.
 
+## Get a message when a request waits for you
+
+This is optional. It uses [ntfy](https://ntfy.sh), which needs no account.
+
+1. Make a topic that nobody can guess, such as `valet-` and the output of
+   `openssl rand -hex 16`. Subscribe to it in the ntfy app on your phone.
+2. Store its address in Parameter Store, because it works like a password:
+
+   ```sh
+   read -rs URL   # paste https://ntfy.sh/<topic>
+   aws ssm put-parameter --region ap-south-1 --type SecureString --name /valet/ntfy-url --value "$URL"
+   unset URL
+   ```
+3. Set `approval_alerts = true` in `terraform.tfvars`, then plan and apply.
+
 ## Put the dashboard online
 
 GitHub Pages serves it from this repository. Do the first two steps in this order,
@@ -163,7 +178,7 @@ The state bucket and the DNS records are yours to delete.
 | `/admin/*` | Valet checks your GitHub login, the exact origin of the dashboard and a CSRF token. Changes, except revoking and narrowing a client, also need a passkey |
 | `/v1/*` | Valet checks the client's token and DPoP proof |
 | KMS key | Only Valet's role can decrypt, and only with the context `app=valet` |
-| Lambda role | Only the DynamoDB calls listed per table in `tables.json`, its own log group and one Parameter Store value |
+| Lambda role | Only the DynamoDB calls listed per table in `tables.json`, its own log group and the Parameter Store values that you stored |
 | Default `execute-api` address | Off, so the custom domain is the only way in |
 | Gateway logs | No headers, query strings or bodies |
 

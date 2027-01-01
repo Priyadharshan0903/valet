@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
+	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
@@ -41,20 +42,28 @@ const (
 // Handler runs the pipeline. The order is fixed (PLAN.md section 3) and any
 // failure stops the request:
 //
-//	identity, rate limit, parse, policy, audit, decrypt, inject, forward, redact
+//	identity, rate limit, parse, policy, approval, audit, decrypt, inject,
+//	forward, redact
 type Handler struct {
 	Config
 	transport http.RoundTripper
 	timeout   time.Duration
 }
 
-// Config lists what a Handler needs. All fields are required.
+// Config lists what a Handler needs. All fields but Approvals are required.
 type Config struct {
 	Auth    auth.Authenticator
 	Limits  *ratelimit.Limiter
 	Secrets *vault.Opener
 	Audit   *audit.Log
 	Log     *slog.Logger
+
+	// Approvals is nil if there is no dashboard to approve anything in. Routes that
+	// need approval are closed then.
+	Approvals *approval.Store
+	// Waiting tells the owner about a new request. It may be nil. If it fails, the
+	// request still waits.
+	Waiting func(ctx context.Context, client, method, host string) error
 
 	// Transport has its own type, so no other way out can be plugged in by
 	// mistake. The handler calls it directly, not through an http.Client, so
@@ -94,6 +103,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.WriteError(w, c.log, err)
 		return
 	}
+	if c.pending != nil {
+		if err := httpjson.Write(w, http.StatusAccepted, c.pending); err != nil {
+			problem.WriteError(w, c.log, err)
+		}
+		return
+	}
 	resp.RequestID = id
 	if err := httpjson.Write(w, http.StatusOK, resp); err != nil {
 		problem.WriteError(w, c.log, err)
@@ -102,10 +117,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // call is one request of a verified client.
 type call struct {
-	log    *slog.Logger
-	client auth.Client
-	entry  audit.Entry
-	sent   bool // the destination may have been contacted
+	log     *slog.Logger
+	client  auth.Client
+	entry   audit.Entry
+	sent    bool                 // the destination may have been contacted
+	pending *api.ApprovalPending // set if the request now waits for the owner
 }
 
 func (h *Handler) run(ctx context.Context, c *call, w http.ResponseWriter, r *http.Request) (*api.ProxyResponse, error) {
@@ -129,10 +145,10 @@ func (h *Handler) run(ctx context.Context, c *call, w http.ResponseWriter, r *ht
 	if err != nil {
 		return nil, err
 	}
-	if decision.NeedsApproval {
-		// Phase 9 adds approvals. Until then, a route that needs one is closed.
-		return nil, problem.New(http.StatusForbidden, "approval_required",
-			"This route needs the owner's approval, which Valet cannot ask for yet.")
+	if ids := r.Header.Values(api.ApprovalHeader); decision.NeedsApproval || len(ids) > 0 {
+		if done, err := h.approve(ctx, c, out, ids); err != nil || !done {
+			return nil, err
+		}
 	}
 
 	// Without a record there is no request (L1).
@@ -162,6 +178,8 @@ func (h *Handler) record(ctx context.Context, c *call, start time.Time, resp *ap
 		if p := problem.From(err); !c.sent || p.Status == http.StatusForbidden {
 			c.entry.Decision = audit.Denied(p.Code)
 		}
+	} else if c.pending != nil {
+		c.entry.Decision = audit.Pending
 	} else {
 		c.entry.UpstreamStatus = resp.Status
 	}
