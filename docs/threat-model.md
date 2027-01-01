@@ -36,7 +36,7 @@ rules in brackets, such as (P4), are in [`PLAN.md`](../PLAN.md) section 7, and
 | A client must go, now | Revoking takes one click and works on the very next request (A3) |
 | A request to the cloud's metadata service or an internal host | Valet resolves names itself and refuses every address that is not public (F2, F3) |
 | Another website uses the owner's open dashboard | A strict cookie, an exact origin and a CSRF token (D1, D2). Changes also need a passkey (D4) |
-| Someone steals the dashboard session | They can look, revoke clients and deny requests. Everything else needs a passkey, and adding one needs a code from the command line or a passkey that is already there |
+| Someone steals the dashboard session | They can look, revoke clients and deny requests. Everything else needs a passkey check in that session from the last 5 minutes, so a thief has to come right after one of yours. Adding a passkey needs such a check too, or a code from the command line for the first one |
 | Script injection in the dashboard | A strict content policy, and names are always text (D6) |
 | Someone copies the database | It holds ciphertext, and data keys that only KMS can open (S2, S3) |
 | An agent floods the API or the owner | A limit per client (A5), at most 5 waiting requests per client, and a budget alert |
