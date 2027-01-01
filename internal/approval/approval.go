@@ -143,7 +143,24 @@ func (s *Store) Create(ctx context.Context, a Approval) (Approval, error) {
 	if err != nil {
 		return Approval{}, err
 	}
-	return a, s.approvals.Put(ctx, a)
+	if err := s.approvals.Put(ctx, a); err != nil {
+		// Nobody can decide it, so it must not take up a place. The client may have
+		// gone away, so this does not stop with its request.
+		ctx := context.WithoutCancel(ctx)
+		if s.approvals.Delete(ctx, a.ID) == nil {
+			s.release(ctx, a)
+		}
+		return Approval{}, err
+	}
+	return a, nil
+}
+
+// release gives a's place to the next request. If this fails, the place is free
+// again when the approval expires.
+func (s *Store) release(ctx context.Context, a Approval) {
+	_ = s.changeOpen(ctx, a.ClientID, func(waiting []entry) ([]entry, error) {
+		return slices.DeleteFunc(waiting, func(e entry) bool { return e.ID == a.ID }), nil
+	})
 }
 
 // changeOpen updates the client's list and drops what has expired.
@@ -266,9 +283,6 @@ func (s *Store) Decide(ctx context.Context, id string, approve bool) (Approval, 
 	} else if err != nil {
 		return Approval{}, err
 	}
-	// If this fails, the place is free again when the approval expires.
-	_ = s.changeOpen(ctx, a.ClientID, func(waiting []entry) ([]entry, error) {
-		return slices.DeleteFunc(waiting, func(e entry) bool { return e.ID == a.ID }), nil
-	})
+	s.release(ctx, a)
 	return a, nil
 }

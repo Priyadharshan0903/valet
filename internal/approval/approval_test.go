@@ -173,6 +173,19 @@ func TestLimitOfWaitingRequests(t *testing.T) {
 }
 
 // H1: every part of the request counts, and no part can slip into the next one.
+func TestFailedCreateFreesItsPlace(t *testing.T) {
+	db := dynamotest.Client(t)
+	spec := dynamotest.Create(t, db, Table)
+	s := New(table.New[Approval](db, spec), table.New[Open](db, spec), time.Now)
+	for range MaxOpen {
+		tooBig := Approval{ClientID: "cli_a", Body: Preview{Text: strings.Repeat("x", 500<<10)}} // for DynamoDB
+		if _, err := s.Create(ctx, tooBig); err == nil || code(err) != "" {
+			t.Fatalf("err = %v, want one from DynamoDB", err)
+		}
+	}
+	create(t, s, "cli_a")
+}
+
 func TestHash(t *testing.T) {
 	base := func() Request {
 		return Request{ClientID: "c", Method: "POST", URL: "https://example.com/a?b=1", Headers: map[string]string{"A": "1", "B": "2"}, Body: []byte("body"), SecretNames: []string{"X", "Y"}}
