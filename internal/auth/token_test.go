@@ -133,6 +133,7 @@ func TestTokenEndpointRefusesBadAssertions(t *testing.T) {
 	}
 	tests := map[string]string{
 		"empty":     "",
+		"long sub":  with(func(c *jwt.Claims) { c.Subject = strings.Repeat("a", 3000) }),
 		"not a JWT": "abc",
 		"alg none":  unsignedJWT(f.claims()),
 		"alg RS256": signJWT(t, jose.RS256, rsaKey, "JWT", f.claims()),
