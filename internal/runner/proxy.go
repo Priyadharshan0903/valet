@@ -58,6 +58,9 @@ func (h *helper) close() {
 	h.cancel()
 	_ = h.srv.Close()
 	_ = h.inner.Close()
+	if t, ok := h.direct.(*http.Transport); ok {
+		t.CloseIdleConnections()
+	}
 }
 
 // url is the value of HTTPS_PROXY. The password is new for each run.
@@ -174,6 +177,14 @@ type bufferedConn struct {
 }
 
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// CloseWrite lets copyHalf end one direction and keep the other open.
+func (c *bufferedConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Close()
+}
 
 // catalogConn remembers which host the command asked for in its CONNECT.
 type catalogConn struct {
