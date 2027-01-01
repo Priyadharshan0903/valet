@@ -282,7 +282,7 @@ Known limits, to state in the README: tools that ignore proxy or CA variables wi
 - F5. `Transport.Proxy` is nil (environment proxies ignored). Timeouts: dial 5 s, TLS 5 s, response headers 10 s, total 25 s.
 
 **Response scrubbing**
-- R1. Every secret value used in the request is replaced in response headers and body with `[REDACTED:VALET]`, including its base64 and URL-encoded forms.
+- R1. Every secret value used in the request is replaced in response headers and body with `[REDACTED:VALET]`, including its base64, hex, JSON, HTML and URL-encoded forms, also when it was encoded up to three times.
 - R2. Known token patterns are also redacted: `ghp_`, `gho_`, `ghu_`, `ghs_`, `github_pat_`, `sk-`, `sk_live_`, `rk_live_`, `xox[abprs]-`, `AKIA[0-9A-Z]{16}`, `-----BEGIN [A-Z ]*PRIVATE KEY-----`.
 - R3. Valet drops the caller's `Accept-Encoding`, so responses are scanned uncompressed. A response that still has a `Content-Encoding` is rejected, not passed through unscanned.
 

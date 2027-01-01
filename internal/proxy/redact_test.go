@@ -3,7 +3,9 @@ package proxy
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"fmt"
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -39,6 +41,16 @@ func TestRedactEveryFormOfAUsedSecret(t *testing.T) {
 			"base64 in a URL":       url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(v))),
 			"all JSON escapes":      strings.NewReplacer(`"`, `\"`, "/", `\/`, "&", `\u0026`, "=", `\u003D`).Replace(v),
 			"every rune escaped":    everyRune(v),
+			"hex in mixed case":     mixedCase(hex.EncodeToString([]byte(v))),
+			"HTML":                  html.EscapeString(v),
+			"HTML with numbers":     everyEntity(v),
+			"HTML twice":            html.EscapeString(html.EscapeString(v)),
+			"query escaped twice":   url.QueryEscape(url.QueryEscape(v)),
+			"query escaped 3 times": url.QueryEscape(url.QueryEscape(url.QueryEscape(v))),
+			"JSON in JSON":          inJSON(inJSON(v)),
+			"JSON in JSON in JSON":  inJSON(inJSON(inJSON(v))),
+			"HTML in JSON in JSON":  inJSON(inJSON(html.EscapeString(v))),
+			"a URL in HTML in JSON": inJSON(html.EscapeString(url.QueryEscape(v))),
 			"JSON escaped for HTML": strings.ReplaceAll(strings.ReplaceAll(v, `"`, `\"`), "&", `\u0026`),
 		}
 		for name, text := range tests {
@@ -77,10 +89,47 @@ func everyRune(s string) string {
 	return out.String()
 }
 
+func everyEntity(s string) string {
+	var out strings.Builder
+	for i, c := range s {
+		fmt.Fprintf(&out, []string{"&#%d;", "&#x%X;"}[i%2], c)
+	}
+	return out.String()
+}
+
+func inJSON(s string) string {
+	q, err := jsontext.AppendQuote(nil, s)
+	if err != nil {
+		panic(err)
+	}
+	return string(q[1 : len(q)-1])
+}
+
+func mixedCase(s string) string {
+	out := []byte(s)
+	for i := 0; i < len(out); i += 3 {
+		out[i] = strings.ToUpper(s[i : i+1])[0]
+	}
+	return string(out)
+}
+
+// Several secrets in a text that is encoded twice: only they go.
+func TestRedactKeepsTheTextAroundNestedSecrets(t *testing.T) {
+	r := newRedactor(map[string][]byte{"A": []byte(`TESTONLY"one/`), "B": []byte("TESTONLY&two")})
+	text := func(a, b string) string {
+		return `{"out":"` + inJSON(`{"a":"`+inJSON("caf\u00e9 \n"+a+" mid ")+b+`","n":1}`) + `"}`
+	}
+	// The marker needs no escapes, so the rest must be the same byte for byte.
+	want := text(Redacted, Redacted)
+	if got := r.string(text(`TESTONLY"one/`, inJSON("TESTONLY&two"))); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 // Text that only looks like the start of an escape or of a secret stays as it is.
 func TestRedactLeavesOtherTextAlone(t *testing.T) {
 	r := newRedactor(map[string][]byte{"A": []byte("a%b\\c"), "B": []byte("\U0001F511 key")})
-	for _, s := range []string{"%", "a%", "a%2", "a%zz", `\`, `\u`, `\u12`, `\ud83d`, `\ud83d\u0041`, `\ud83d\udd11`, "+", `a\u0025b\`, "100%+"} {
+	for _, s := range []string{"%", "a%", "a%2", "a%zz", `\`, `\u`, `\u12`, `\ud83d`, `\ud83d\u0041`, `\ud83d\udd11`, "+", `a\u0025b\`, "100%+", "&", "&amp", "&;", "&#;", "a&b;c", "&nosuch;", "%2525", `\\\\n`, "&amp;amp;"} {
 		if got := r.string(s); got != s {
 			t.Errorf("%q became %q", s, got)
 		}
@@ -103,6 +152,8 @@ func TestRedactManyReadings(t *testing.T) {
 		{strings.Repeat(`\`, 60) + "x", strings.Repeat(`\`, 2000)},
 		{strings.Repeat("a", 512) + "!", strings.Repeat("a", 512<<10) + "%21"},
 		{strings.Repeat("a", 64<<10), "%" + strings.Repeat("a", 1<<20)},
+		{"TESTONLY-" + strings.Repeat("%", 40), strings.Repeat("%25", 1<<20)},
+		{"TESTONLY-key", strings.Repeat(`\\&amp;%25`, 100_000)},
 	} {
 		r := newRedactor(map[string][]byte{"A": []byte(tt.secret)})
 		start := time.Now()
@@ -119,6 +170,8 @@ func TestRedactManyReadings(t *testing.T) {
 func FuzzRedact(f *testing.F) {
 	f.Add("TESTONLY+/=", `before \u0054ESTONLY%2B%2f=`)
 	f.Add("a%25b", "a%2525b a%25b")
+	f.Add(`TEST&"\/`, `&amp;quot; \\\" %2526`)
+	f.Add("TESTONLY ", "TESTONLY%2B")
 	f.Fuzz(func(t *testing.T, secret, text string) {
 		if len(secret) < 5 || strings.Contains(Redacted, secret) {
 			return
@@ -126,6 +179,11 @@ func FuzzRedact(f *testing.F) {
 		r := newRedactor(map[string][]byte{"A": []byte(secret)})
 		if got := r.string("\x00" + everyByte(secret) + "\x00"); strings.Contains(got, everyByte(secret)) {
 			t.Errorf("%q is still in %q with escapes", secret, got)
+		}
+		for _, twice := range []string{url.QueryEscape(url.QueryEscape(secret)), everyEntity(everyByte(secret))} {
+			if got := r.string("\x00" + twice + "\x00"); strings.Contains(got, twice) {
+				t.Errorf("%q is still in %q, encoded twice", secret, got)
+			}
 		}
 		for _, s := range []string{text, text + everyByte(secret) + text, text + secret} {
 			if got := r.string(s); strings.Contains(got, secret) && !strings.Contains(strings.ReplaceAll(got, Redacted, "\x00"), secret) {
@@ -162,6 +220,16 @@ func TestRedactKnownTokenPatterns(t *testing.T) {
 func BenchmarkRedact(b *testing.B) {
 	r := newRedactor(map[string][]byte{"A": []byte("ghp_TESTONLY000000000000000000000000000")})
 	body := []byte(strings.Repeat(`{"id":12345,"name":"some repository","private":false},`, (4<<20)/54))
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		r.bytes(body)
+	}
+}
+
+// JSON inside JSON is read once for each layer.
+func BenchmarkRedactNested(b *testing.B) {
+	r := newRedactor(map[string][]byte{"A": []byte("ghp_TESTONLY000000000000000000000000000")})
+	body := []byte(strings.Repeat(`{\"id\":12345,\"html\":\"\\n\\u003cbr\\u003e a\\\"b\"},`, (4<<20)/58))
 	b.SetBytes(int64(len(body)))
 	for b.Loop() {
 		r.bytes(body)

@@ -168,7 +168,8 @@ The admin API holds a `vault.Secrets`, which has no method that returns a value
 
 The response is scanned before it goes back. Every form in which a used key could
 return is replaced: plain, hex and base64, each also with any of its characters
-escaped for a URL or for JSON. Base64 is found inside a longer text, such as
+escaped for a URL, JSON or HTML. This also works when the text was encoded up to
+three times, such as JSON inside JSON. Base64 is found inside a longer text, such as
 `base64("user:KEY")`, too (R1). Well-known key formats are replaced as well (R2). A
 compressed response is refused, because it cannot be scanned (R3).
 
