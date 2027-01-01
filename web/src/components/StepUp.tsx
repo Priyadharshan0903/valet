@@ -11,41 +11,50 @@ import { Button, Modal, Notice } from "./ui";
 // A little shorter than the server's 5 minutes, so we ask before it refuses.
 const FRESH_MS = 4.5 * 60_000;
 
+type Prompt = { reason: string; resolve: (ok: boolean) => void };
 type StepUp = (reason: string) => Promise<boolean>;
 const Ctx = createContext<StepUp>(async () => false);
 export const useStepUp = () => useContext(Ctx);
 
 export function StepUpProvider({ children }: { children: ReactNode }) {
   const lastOk = useRef(0);
-  const [pending, setPending] = useState<{ reason: string; resolve: (ok: boolean) => void } | null>(null);
+  const [pending, setPending] = useState<Prompt | null>(null);
+  const open = useRef<Prompt | null>(null); // the same, for a check that ends later
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [first, setFirst] = useState<"needed" | "added">();
+
+  const show = (prompt: Prompt | null) => {
+    open.current = prompt;
+    setPending(prompt);
+    setBusy(false);
+  };
 
   const stepUp = useCallback<StepUp>((reason) => {
     if (Date.now() - lastOk.current < FRESH_MS) return Promise.resolve(true);
     setError(undefined);
     setFirst(undefined);
-    return new Promise<boolean>((resolve) => setPending({ reason, resolve }));
+    return new Promise<boolean>((resolve) => show({ reason, resolve }));
   }, []);
 
   const value = useMemo(() => stepUp, [stepUp]);
 
   const finish = (ok: boolean) => {
     pending?.resolve(ok);
-    setPending(null);
-    setBusy(false);
+    show(null);
   };
 
   async function check() {
     setBusy(true);
     setError(undefined);
     const started = Date.now();
+    const mine = open.current; // the owner may cancel it and open another one
     try {
       await api.checkPasskey();
       lastOk.current = started;
-      finish(true);
+      if (open.current === mine) finish(true);
     } catch (e) {
+      if (open.current !== mine) return;
       setBusy(false);
       if (e instanceof ApiError && e.code === "no_passkey") setFirst("needed");
       else setError(e instanceof Error ? e.message : "Passkey check failed.");
