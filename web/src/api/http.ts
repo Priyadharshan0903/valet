@@ -65,7 +65,11 @@ export function createHttpApi(base: string): AdminApi {
       return new Promise<Session>(() => {}); // page navigates away
     },
     async logout() {
-      await call("POST", "/auth/logout");
+      try {
+        await call("POST", "/auth/logout");
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e; // 401: the session is over already
+      }
     },
 
     listPasskeys: () => call("GET", "/admin/passkeys"),

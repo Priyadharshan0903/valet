@@ -3,6 +3,7 @@ import { api, IS_MOCK, type Session } from "../api";
 import { goBack, navigate, type RouteId } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { PasskeysModal } from "./Passkeys";
+import { useToast } from "./Toast";
 import { Button } from "./ui";
 import s from "./Shell.module.css";
 
@@ -178,7 +179,8 @@ function GetStarted({ route }: { route: RouteId }) {
 
 /* ---------- User menu ---------- */
 
-function UserMenu({ login, onLogout }: { login: string; onLogout: () => void }) {
+function UserMenu({ login, onLogout }: { login: string; onLogout: () => Promise<void> }) {
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   const [theme, toggleTheme] = useTheme();
@@ -218,7 +220,9 @@ function UserMenu({ login, onLogout }: { login: string; onLogout: () => void }) 
             <Icon size={16} d={NAV.secrets.icon} />
             Passkeys
           </button>
-          <button type="button" role="menuitem" onClick={onLogout}>
+          <button type="button" role="menuitem"
+            // Without Valet's yes the session is still open, so the page stays.
+            onClick={() => void onLogout().catch(() => toast("Could not sign out. Try again.", "bad"))}>
             <Icon size={16} d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9" />
             Sign out
           </button>
@@ -239,7 +243,7 @@ export function Shell({
   route: RouteId;
   canGoBack: boolean;
   session: Session;
-  onLogout: () => void;
+  onLogout: () => Promise<void>;
   children: ReactNode;
 }) {
   const pending = useAsync(() => api.listApprovals(), [route]);
