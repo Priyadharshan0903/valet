@@ -7,6 +7,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/admin"
 	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/Priyadharshan0903/valet/internal/catalog"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
@@ -33,6 +34,7 @@ func (a *app) routes() http.Handler {
 		api := admin.New(a.log, secrets)
 		mux.Handle("/cli/admin/", admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
 	}
+	mux.Handle("GET /v1/catalog", catalog.New(a.auth, secrets, a.log))
 	mux.Handle("POST /v1/proxy", proxy.New(a.auth, vault.NewOpener(secrets), a.transport, a.log))
 	return mux
 }

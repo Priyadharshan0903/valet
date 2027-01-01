@@ -13,27 +13,18 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
-
-// response is the answer of /v1/proxy. A header can repeat, so each one holds a
-// list.
-type response struct {
-	Status       int                 `json:"status"`
-	Headers      map[string][]string `json:"headers"`
-	Body         string              `json:"body"`
-	BodyEncoding string              `json:"body_encoding"`
-	RequestID    string              `json:"request_id"`
-}
 
 // maxTextBody is the largest body sent as text. JSON escapes could make a larger
 // one outgrow Lambda's limit, while base64 grows by a third at most.
 const maxTextBody = 1 << 20
 
 // forward sends a filled request once and returns the scrubbed answer.
-func (h *Handler) forward(ctx context.Context, log *slog.Logger, method string, filled placeholder.Request, scrub *redactor) (*response, error) {
+func (h *Handler) forward(ctx context.Context, log *slog.Logger, method string, filled placeholder.Request, scrub *redactor) (*api.ProxyResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, method, filled.URL, nil)
 	if err != nil {
 		vault.Zero(filled.Body)
@@ -68,12 +59,12 @@ func (h *Handler) forward(ctx context.Context, log *slog.Logger, method string, 
 		return nil, problem.New(http.StatusBadGateway, "response_too_large", "The response is larger than 4 MB.")
 	}
 
-	out := &response{Status: resp.StatusCode, Headers: scrubHeaders(resp.Header, scrub)}
+	out := &api.ProxyResponse{Status: resp.StatusCode, Headers: scrubHeaders(resp.Header, scrub)}
 	body = scrub.bytes(body)
 	if len(body) <= maxTextBody && utf8.Valid(body) {
-		out.Body, out.BodyEncoding = string(body), encodingUTF8
+		out.Body, out.BodyEncoding = string(body), api.EncodingUTF8
 	} else {
-		out.Body, out.BodyEncoding = base64.StdEncoding.EncodeToString(body), encodingBase64
+		out.Body, out.BodyEncoding = base64.StdEncoding.EncodeToString(body), api.EncodingBase64
 	}
 	return out, nil
 }

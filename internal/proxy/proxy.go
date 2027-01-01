@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
@@ -72,7 +73,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) run(ctx context.Context, log *slog.Logger, w http.ResponseWriter, r *http.Request) (*response, error) {
+func (h *Handler) run(ctx context.Context, log *slog.Logger, w http.ResponseWriter, r *http.Request) (*api.ProxyResponse, error) {
 	client, err := h.auth.Authenticate(r)
 	if err != nil {
 		return nil, err
