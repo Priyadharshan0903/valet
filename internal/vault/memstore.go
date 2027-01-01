@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"time"
 )
 
 // MemStore is an in-memory SecretStore. It copies records in and out, so
@@ -76,5 +77,20 @@ func (s *MemStore) Delete(ctx context.Context, name string) error {
 		return ErrNotFound
 	}
 	delete(s.recs, name)
+	return nil
+}
+
+func (s *MemStore) Touch(ctx context.Context, name string, usedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.recs[name]
+	if !ok {
+		return ErrNotFound
+	}
+	rec.LastUsedAt = usedAt
+	s.recs[name] = rec
 	return nil
 }

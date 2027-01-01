@@ -195,7 +195,7 @@ Errors use `application/problem+json` (RFC 9457) with a stable `code` field. Unk
   "body_encoding": "utf8"
 }
 ```
-- Response: `{ "status": 201, "headers": {...}, "body": "...", "body_encoding": "utf8|base64", "request_id": "..." }`
+- Response: `{ "status": 201, "headers": { "Content-Type": ["application/json"] }, "body": "...", "body_encoding": "utf8|base64", "request_id": "..." }`. Each response header holds a list, because some repeat (`Set-Cookie`).
 - Approval needed: `202 { "approval_id": "...", "status_url": "/v1/approvals/<id>" }`. After approval, the client resends the identical request with header `Valet-Approval: <approval_id>`. Valet checks the request hash matches, then marks the approval `used` (single use).
 - Limits: request body <= 1 MB, upstream response <= 4 MB, total time <= 25 s (API Gateway limit is 30 s). Lambda caps its whole response at 6 MB and base64 adds a third, which is why the limit is 4 MB. Use `base64` when the body is not valid UTF-8 or is over 1 MB.
 
@@ -398,9 +398,9 @@ Issue 2a, rules:
 - [x] Table tests for every P rule
 
 Issue 2b, proxy:
-- [ ] `POST /v1/proxy` with a temporary dev-only static client (removed in phase 5)
-- [ ] Response redaction R1, R2, R3
-- [ ] Integration test against an `httptest` TLS upstream
+- [x] `POST /v1/proxy` with a temporary dev-only static client (removed in phase 5)
+- [x] Response redaction R1, R2, R3
+- [x] Integration test against an `httptest` TLS upstream
 - **Done when:** a header placeholder reaches a fake GitHub; a body placeholder, wrong host or wrong route gets rejected with the right code.
 
 ### Phase 3: SSRF guard

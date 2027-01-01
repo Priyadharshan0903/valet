@@ -160,6 +160,28 @@ func (s *DynamoStore) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
+func (s *DynamoStore) Touch(ctx context.Context, name string, usedAt time.Time) error {
+	at, err := attributevalue.Marshal(usedAt)
+	if err != nil {
+		return fmt.Errorf("vault: encode time: %w", err)
+	}
+	_, err = s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 &s.table,
+		Key:                       secretKey(name),
+		UpdateExpression:          aws.String("SET last_used_at = :at"),
+		ConditionExpression:       aws.String("attribute_exists(#name)"),
+		ExpressionAttributeNames:  map[string]string{"#name": "name"},
+		ExpressionAttributeValues: map[string]types.AttributeValue{":at": at},
+	})
+	if _, missing := errors.AsType[*types.ConditionalCheckFailedException](err); missing {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("vault: touch secret %s: %w", name, err)
+	}
+	return nil
+}
+
 func secretKey(name string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: name}}
 }

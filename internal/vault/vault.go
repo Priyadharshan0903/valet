@@ -24,7 +24,7 @@ type KeyProvider interface {
 	Decrypt(ctx context.Context, encrypted []byte, encCtx map[string]string) (plaintext []byte, err error)
 }
 
-// SecretStore persists sealed secrets. Get and Delete return ErrNotFound.
+// SecretStore persists sealed secrets. Get, Delete and Touch return ErrNotFound.
 //
 // Put saves rec only if the stored record still has rec.Revision, and returns
 // ErrConflict otherwise. Revision 0 means the secret must not exist yet. So two
@@ -34,6 +34,10 @@ type SecretStore interface {
 	Get(ctx context.Context, name string) (SecretRecord, error)
 	List(ctx context.Context) ([]SecretMeta, error) // sorted by name
 	Delete(ctx context.Context, name string) error
+
+	// Touch sets LastUsedAt and nothing else. It does not change the revision,
+	// so using a secret never makes an edit by the owner fail.
+	Touch(ctx context.Context, name string, usedAt time.Time) error
 }
 
 // Sealed is one encrypted version of a value. It never holds plaintext.

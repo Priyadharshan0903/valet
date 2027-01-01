@@ -162,6 +162,34 @@ func testConflicts(t *testing.T, s SecretStore) {
 	}
 }
 
+func TestStoreTouch(t *testing.T) { testStores(t, testTouch) }
+
+func testTouch(t *testing.T, s SecretStore) {
+	ctx := context.Background()
+	usedAt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.Touch(ctx, "A", usedAt); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Touch missing: err = %v, want ErrNotFound", err)
+	}
+	if err := s.Put(ctx, sampleRecord("A")); err != nil {
+		t.Fatal(err)
+	}
+	want, err := s.Get(ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch(ctx, "A", usedAt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want.LastUsedAt = usedAt
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after Touch: %+v, want only LastUsedAt to change: %+v", got, want)
+	}
+}
+
 func TestStoreCopiesData(t *testing.T) { testStores(t, testCopiesData) }
 
 func testCopiesData(t *testing.T, s SecretStore) {
