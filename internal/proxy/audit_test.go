@@ -56,6 +56,7 @@ func TestEveryDecisionIsRecordedOnce(t *testing.T) {
 		{"unknown secret", request{Method: "GET", URL: "https://example.com", Headers: bearer("NOPE")}, audit.Entry{Method: "GET", Host: "example.com", Path: "/", SecretNames: []string{"NOPE"}, Decision: "denied:secret_not_permitted"}},
 		{"no placeholder", request{Method: "GET", URL: "https://example.com/user"}, audit.Entry{Method: "GET", Host: "example.com", Path: "/user", SecretNames: []string{}, Decision: "denied:no_placeholder"}},
 		{"placeholder in the host", get("https://{{secret:GITHUB_TOKEN}}.example.com/"), audit.Entry{Method: "GET", SecretNames: []string{}, Decision: "denied:placeholder_location_denied"}},
+		{"a key in the path", get("https://example.com/x/%67" + githubKey[1:]), audit.Entry{Method: "GET", Host: "example.com", Path: "/x/" + Redacted, SecretNames: github, Decision: "denied:route_not_allowed"}},
 		{"bad method", request{Method: "TRACE TESTONLY", URL: "https://example.com/user"}, audit.Entry{Host: "example.com", Path: "/user", SecretNames: []string{}, Decision: "denied:invalid_request"}},
 		{"huge URL", get("https://example.com/" + strings.Repeat("a", maxURL)), audit.Entry{SecretNames: []string{}, Decision: "denied:invalid_request"}},
 		{"IP address", get("https://169.254.169.254/latest"), audit.Entry{Method: "GET", Host: "169.254.169.254", Path: "/latest", SecretNames: github, Decision: "denied:destination_not_allowed"}},
@@ -134,8 +135,7 @@ func TestBurstIsLimited(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	// The clock may reach the next minute in between, which allows a few more.
-	if n := limited.Load(); n == 0 || n+f.calls.Load() != burst {
+	if n := limited.Load(); n != burst-rateLimit || n+f.calls.Load() != burst {
 		t.Errorf("%d limited and %d forwarded, of %d", n, f.calls.Load(), burst)
 	}
 	denied := slices.DeleteFunc(f.entries(), func(e audit.Entry) bool { return e.Decision != "denied:rate_limited" })

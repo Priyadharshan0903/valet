@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
@@ -130,7 +131,7 @@ func (h *Handler) run(ctx context.Context, c *call, w http.ResponseWriter, r *ht
 	}
 	out, err := parse(w, r)
 	c.entry.Method, c.entry.Host, c.entry.SecretNames = out.method, out.host, out.secretNames()
-	c.entry.Path = newRedactor(nil).string(out.path) // in case someone put a real key there
+	c.entry.Path = maskPath(out.path)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +167,16 @@ func (h *Handler) run(ctx context.Context, c *call, w http.ResponseWriter, r *ht
 	resp, err := h.forward(ctx, c.log, out.method, filled, scrub)
 	h.markUsed(ctx, c.log, records)
 	return resp, err
+}
+
+// maskPath hides a key that someone put in a path by mistake. That works only for
+// keys in a well-known format, because Valet does not know any other value here.
+func maskPath(path string) string {
+	r := newRedactor(nil)
+	if decoded, err := url.PathUnescape(path); err == nil && r.string(decoded) != decoded {
+		return r.string(decoded)
+	}
+	return r.string(path)
 }
 
 // record writes the final audit entry. For an allowed request it replaces the
