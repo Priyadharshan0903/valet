@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -39,11 +40,16 @@ func runShell(t *testing.T, b Broker, script string) (code int, stdout, stderr s
 // startValet runs the real server and returns an SDK client for it.
 func startValet(t *testing.T, destination http.HandlerFunc) (*valettest.Server, *valet.Client) {
 	t.Helper()
-	srv := valettest.Start(t, destination)
 	key, err := valet.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startValetFor(t, key, destination)
+}
+
+func startValetFor(t *testing.T, key *valet.Key, destination http.HandlerFunc) (*valettest.Server, *valet.Client) {
+	t.Helper()
+	srv := valettest.Start(t, destination)
 	srv.Register(t, "laptop", key.Public())
 	c, err := valet.New(srv.URL, key)
 	if err != nil {
@@ -109,19 +115,43 @@ func TestCurlWaitsForApproval(t *testing.T) {
 }
 
 // E4: nothing that the command can see holds a key, a token or a private key.
+// privatePart is the "d" of the client's key, as it stands in its file.
+func privatePart(t *testing.T, key *valet.Key) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "k.key")
+	if err := key.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		D string `json:"d"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil || len(file.D) < 40 {
+		t.Fatalf("no private part in the key file (err %v)", err)
+	}
+	return file.D
+}
+
 func TestCommandSeesNoCredentials(t *testing.T) {
-	srv, b := startValet(t, func(http.ResponseWriter, *http.Request) {})
+	key, err := valet.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, b := startValetFor(t, key, func(http.ResponseWriter, *http.Request) {})
 	code, stdout, stderr := runShell(t, b, `env; echo "args: $0 $*"; d=$(dirname "$SSL_CERT_FILE"); ls -la "$d"; cat "$d"/*; stat -c %a "$d" 2>/dev/null || stat -f %Lp "$d"`)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	secrets := []string{valettest.RealKey, "TESTONLY", "VALET_", "PRIVATE KEY"}
+	secrets := []string{valettest.RealKey, "TESTONLY", "VALET_", "PRIVATE KEY", privatePart(t, key)}
 	for _, r := range srv.Requests() {
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP "); ok {
 			secrets = append(secrets, token)
 		}
 	}
-	if len(secrets) < 5 {
+	if len(secrets) < 6 {
 		t.Fatal("no request with an access token was seen")
 	}
 	for _, bad := range secrets {
