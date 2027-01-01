@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 )
 
 func sampleRecord(name string) SecretRecord {
@@ -28,9 +30,20 @@ func sampleRecord(name string) SecretRecord {
 	}
 }
 
-func TestMemStoreCRUD(t *testing.T) {
+// testStores runs the same test against every SecretStore, so the in-memory
+// store used in dev behaves like DynamoDB.
+func testStores(t *testing.T, test func(t *testing.T, s SecretStore)) {
+	t.Run("MemStore", func(t *testing.T) { test(t, NewMemStore()) })
+	t.Run("DynamoStore", func(t *testing.T) {
+		db := dynamotest.Client(t)
+		test(t, NewDynamoStore(db, dynamotest.Create(t, db, SecretsTable)))
+	})
+}
+
+func TestStoreCRUD(t *testing.T) { testStores(t, testCRUD) }
+
+func testCRUD(t *testing.T, s SecretStore) {
 	ctx := context.Background()
-	s := NewMemStore()
 
 	if _, err := s.Get(ctx, "MISSING"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Get missing: err = %v, want ErrNotFound", err)
@@ -75,9 +88,45 @@ func TestMemStoreCRUD(t *testing.T) {
 	}
 }
 
-func TestMemStoreCopiesData(t *testing.T) {
+func TestStoreRoundTripsEveryField(t *testing.T) { testStores(t, testEveryField) }
+
+func testEveryField(t *testing.T, s SecretStore) {
 	ctx := context.Background()
-	s := NewMemStore()
+	want := sampleRecord("GITHUB_TOKEN")
+	want.Current.Version = 2
+	want.Previous = &Sealed{Ciphertext: []byte("old"), Nonce: make([]byte, 12), EncryptedDataKey: []byte("old-key"), Version: 1}
+	want.Policy = Policy{
+		AllowedHosts:   []string{"api.github.com", "uploads.github.com"},
+		AllowedRoutes:  []string{"GET /user/repos"},
+		AllowedIn:      []string{"headers", "query"},
+		ApprovalRoutes: []string{"DELETE /repos/*/*"},
+	}
+	want.RotatedAt = want.CreatedAt.Add(time.Hour)
+	want.LastUsedAt = want.CreatedAt.Add(2*time.Hour + 3*time.Nanosecond)
+	if err := s.Put(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Get(ctx, want.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Get returned %+v, want %+v", got, want)
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(list, []SecretMeta{want.Meta()}) {
+		t.Errorf("List returned %+v, want %+v", list, want.Meta())
+	}
+}
+
+func TestStoreCopiesData(t *testing.T) { testStores(t, testCopiesData) }
+
+func testCopiesData(t *testing.T, s SecretStore) {
+	ctx := context.Background()
 	rec := sampleRecord("A")
 	prev := rec.Current
 	rec.Previous = &prev
@@ -122,10 +171,11 @@ func TestMemStoreCopiesData(t *testing.T) {
 	}
 }
 
-func TestMemStoreHonoursCancelledContext(t *testing.T) {
+func TestStoreHonoursCancelledContext(t *testing.T) { testStores(t, testCancelledContext) }
+
+func testCancelledContext(t *testing.T, s SecretStore) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s := NewMemStore()
 	if err := s.Put(ctx, sampleRecord("A")); !errors.Is(err, context.Canceled) {
 		t.Errorf("Put: err = %v", err)
 	}

@@ -2,8 +2,8 @@
 
 Valet keeps everything in DynamoDB (on-demand). Locally that is DynamoDB Local
 from `docker-compose.yml`. The source of truth is [`PLAN.md`](../../PLAN.md)
-section 4. None of these tables exist yet: phase 0 uses an in-memory store, and
-phase 1 adds `valet_secrets`.
+section 4. Only `valet_secrets` exists so far (`internal/vault/dynamostore.go`).
+The other tables are added in the phase that needs them.
 
 All tables are prefixed `valet_`. Tables marked TTL expire items through the
 `expires_at` attribute (epoch seconds), so nothing needs a cleanup job.
@@ -115,6 +115,12 @@ the request, and the audit write still happens.
   record fails to decrypt. In Go, `vault.SecretRecord` mirrors
   `valet_secrets`, and `vault.SecretMeta` is its view with no value fields
   (S1).
+
+- **Reads are strongly consistent.** A deleted or rotated secret must stop
+  working at once, so Valet never reads a stale replica. At this scale the
+  extra read cost does not matter.
+- **`List` never fetches sealed values.** It uses a projection of the display
+  fields, so a bug in the list handler has no ciphertext to leak.
 
 ## Trade-offs and open decisions
 

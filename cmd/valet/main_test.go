@@ -7,11 +7,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/config"
+	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -78,22 +80,25 @@ func TestLoggerRedactsSecrets(t *testing.T) {
 	}
 }
 
-func TestRunRefusesUnwiredModes(t *testing.T) {
-	tests := []struct {
-		name    string
-		cfg     config.Config
-		wantErr string
-	}{
-		{"lambda mode", config.Config{Env: config.EnvDev, KeyProvider: config.KeyProviderLocal}, "lambda mode"},
-		{"kms provider", config.Config{Env: config.EnvDev, Local: true, KeyProvider: config.KeyProviderKMS, Addr: "127.0.0.1:0"}, "KMS key provider"},
+func TestRunRefusesLambdaMode(t *testing.T) {
+	err := run(context.Background(), config.Config{Env: config.EnvDev, KeyProvider: config.KeyProviderLocal}, discardLogger())
+	if err == nil || !strings.Contains(err.Error(), "lambda mode") {
+		t.Fatalf("err = %v, want it to refuse lambda mode", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := run(context.Background(), tt.cfg, discardLogger())
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
-			}
-		})
+}
+
+// Dev creates the table itself, and doing it again on a restart is harmless.
+func TestNewStoreCreatesTheTableInDev(t *testing.T) {
+	dynamotest.Client(t)
+	cfg := config.Config{Env: config.EnvDev, Store: config.StoreDynamoDB, DynamoDBEndpoint: os.Getenv(dynamotest.EndpointVar)}
+	for range 2 {
+		store, err := newStore(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.List(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
