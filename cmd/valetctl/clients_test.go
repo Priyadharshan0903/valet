@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Priyadharshan0903/valet/internal/problem"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
@@ -91,5 +95,57 @@ func TestClientCreateFailures(t *testing.T) {
 	// A key that was not registered is not left behind.
 	if left, _ := filepath.Glob(filepath.Join(f.home, ".config", "valet", "*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// The key goes only if Valet has certainly not registered it. Otherwise a lost
+// answer would leave a client that nobody has the key for.
+func TestClientCreateKeepsTheKeyIfUnsure(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		h    http.HandlerFunc
+		want int // key files
+	}{
+		{"the answer is cut off", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "{")
+		}, 1},
+		{"Valet failed", func(w http.ResponseWriter, _ *http.Request) {
+			problem.Write(w, problem.New(http.StatusInternalServerError, "internal", "Something broke."))
+		}, 1},
+		{"Valet said no", func(w http.ResponseWriter, _ *http.Request) {
+			problem.Write(w, problem.New(http.StatusConflict, "client_exists", "Taken."))
+		}, 0},
+		{"Valet is not running", nil, 0},
+	} {
+		srv := httptest.NewServer(tt.h)
+		if tt.h == nil {
+			srv.Close()
+		}
+		defer srv.Close()
+		f := &clientFixture{fixture: &fixture{t: t, url: srv.URL}, home: t.TempDir()}
+		code, _, errOut := f.run("client", "create", "laptop", "--secrets", "A")
+		left, _ := filepath.Glob(filepath.Join(f.home, ".config", "valet", "*"))
+		if code != 1 || len(left) != tt.want || (tt.want == 1) != strings.Contains(errOut, "client list") {
+			t.Errorf("%s: exit %d, %d keys left, %q", tt.name, code, len(left), errOut)
+		}
+	}
+}
+
+func TestRevokeMeansEveryClientWithTheName(t *testing.T) {
+	var revoked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			_, _ = io.WriteString(w, `[{"client_id":"cli_1","name":"laptop","status":"active"},{"client_id":"cli_2","name":"laptop","status":"active"},
+				{"client_id":"cli_3","name":"laptop","status":"disabled"},{"client_id":"cli_4","name":"phone","status":"active"}]`)
+			return
+		}
+		revoked = append(revoked, r.URL.Path)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	f := &clientFixture{fixture: &fixture{t: t, url: srv.URL}, home: t.TempDir()}
+	if code, _, errOut := f.run("client", "revoke", "laptop"); code != 0 || len(revoked) != 2 {
+		t.Errorf("exit %d, %q, revoked %v; want cli_1 and cli_2", code, errOut, revoked)
 	}
 }

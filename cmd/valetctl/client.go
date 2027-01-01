@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -48,6 +49,12 @@ func (c *cli) admin() (*adminClient, error) {
 	return a, nil
 }
 
+// notDone is an error after which Valet has certainly changed nothing: it refused
+// the request or never got it. After any other error, nobody knows.
+type notDone struct{ error }
+
+func (e notDone) Unwrap() error { return e.error }
+
 // call sends body, if any, and decodes a successful answer into out, if any.
 func (a *adminClient) call(ctx context.Context, method, path string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, a.base.String()+"/cli/admin"+path, bytes.NewReader(body))
@@ -59,12 +66,15 @@ func (a *adminClient) call(ctx context.Context, method, path string, body []byte
 	}
 	if a.sign != nil {
 		if err := a.sign(ctx, req, body); err != nil {
-			return err
+			return notDone{err}
 		}
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot reach Valet: %w", err)
+		if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+			return notDone{fmt.Errorf("cannot reach Valet: %w", err)}
+		}
+		return fmt.Errorf("no answer from Valet: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
@@ -75,11 +85,15 @@ func (a *adminClient) call(ctx context.Context, method, path string, body []byte
 		var p problem.Problem
 		if json.Unmarshal(raw, &p) != nil || p.Code == "" {
 			if a.sign != nil && resp.StatusCode == http.StatusForbidden {
-				return errors.New("AWS refused the request: check AWS_PROFILE, VALET_AWS_REGION and that the profile may call execute-api:Invoke")
+				return notDone{errors.New("AWS refused the request: check AWS_PROFILE, VALET_AWS_REGION and that the profile may call execute-api:Invoke")}
 			}
 			return fmt.Errorf("unexpected status %d from Valet", resp.StatusCode)
 		}
-		return fmt.Errorf("%s (%s)", p.Detail, p.Code)
+		err := fmt.Errorf("%s (%s)", p.Detail, p.Code)
+		if resp.StatusCode < 500 {
+			return notDone{err}
+		}
+		return err
 	}
 	if out == nil {
 		return nil
