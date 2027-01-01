@@ -211,6 +211,49 @@ func TestSecretsRevision(t *testing.T) {
 	}
 }
 
+// Dropping the previous version after 24 h is not a change by someone else, so it
+// must not make the owner's next change fail.
+func TestSecretsChangeADayAfterARotation(t *testing.T) {
+	value := []byte("ghp_TESTONLY0001")
+	for name, change := range map[string]func(*Secrets, int) error{
+		"rotate": func(s *Secrets, revision int) error {
+			_, _, err := s.Set(context.Background(), "A", value, githubPolicy(t), revision)
+			return err
+		},
+		"policy": func(s *Secrets, revision int) error {
+			_, err := s.SetPolicy(context.Background(), "A", *githubPolicy(t), revision)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testStores(t, func(t *testing.T, store SecretStore) {
+				ctx := context.Background()
+				s, clock := newSecrets(t, store)
+				for range 2 {
+					if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), AnyRevision); err != nil {
+						t.Fatal(err)
+					}
+				}
+				clock.t = clock.t.Add(PreviousTTL)
+				list, err := s.List(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := change(s, list[0].Revision); err != nil {
+					t.Fatalf("nobody else changed the secret, but: %v", err)
+				}
+				rec, err := store.Get(ctx, "A")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if name == "policy" && rec.Previous != nil {
+					t.Error("the previous version is still stored after 24 h")
+				}
+			})
+		})
+	}
+}
+
 // Requests that arrive together after 24 h all want to drop the previous version.
 // One of them does it, and none of them may fail.
 func TestSecretsDropThePreviousVersionTogether(t *testing.T) {

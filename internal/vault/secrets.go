@@ -50,7 +50,7 @@ func (s *Secrets) Set(ctx context.Context, name string, value []byte, policy *Po
 	if len(value) > MaxValueSize {
 		return SecretMeta{}, false, ErrValueTooLarge
 	}
-	rec, err := s.load(ctx, name)
+	rec, _, err := s.read(ctx, name)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		if revision > 0 {
@@ -89,7 +89,7 @@ func (s *Secrets) Set(ctx context.Context, name string, value []byte, policy *Po
 // SetPolicy replaces the policy of an existing secret. policy must be Checked.
 // revision works as in Set.
 func (s *Secrets) SetPolicy(ctx context.Context, name string, policy Policy, revision int) (SecretMeta, error) {
-	rec, err := s.load(ctx, name)
+	rec, _, err := s.read(ctx, name)
 	if err != nil {
 		return SecretMeta{}, err
 	}
@@ -108,14 +108,25 @@ func (s *Secrets) List(ctx context.Context) ([]SecretMeta, error) { return s.sto
 
 func (s *Secrets) Delete(ctx context.Context, name string) error { return s.store.Delete(ctx, name) }
 
-// load reads a record and drops its previous version once that is 24 h old.
+// read returns a record without its previous version once that is 24 h old. It
+// saves nothing, so the revision is still the one that the owner has seen.
 // DynamoDB's TTL cannot do this, because it deletes whole items.
-func (s *Secrets) load(ctx context.Context, name string) (SecretRecord, error) {
-	rec, err := s.store.Get(ctx, name)
+func (s *Secrets) read(ctx context.Context, name string) (rec SecretRecord, expired bool, err error) {
+	rec, err = s.store.Get(ctx, name)
 	if err != nil || rec.Previous == nil || s.now().Sub(rec.RotatedAt) < PreviousTTL {
-		return rec, err
+		return rec, false, err
 	}
 	rec.Previous = nil
+	return rec, true, nil
+}
+
+// load is read for a secret that is about to be used. No change follows that would
+// save the record, so it drops the old version from the store itself.
+func (s *Secrets) load(ctx context.Context, name string) (SecretRecord, error) {
+	rec, expired, err := s.read(ctx, name)
+	if err != nil || !expired {
+		return rec, err
+	}
 	err = s.store.Put(ctx, rec)
 	if errors.Is(err, ErrConflict) {
 		// Another request dropped it first, or the owner changed the secret. Either
