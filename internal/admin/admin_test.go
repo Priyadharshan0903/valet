@@ -23,6 +23,7 @@ type harness struct {
 	logs *bytes.Buffer
 	seen *bytes.Buffer // every response header and body
 	log  *audit.Log
+	api  *API
 }
 
 func newHarness(t *testing.T) *harness {
@@ -33,8 +34,9 @@ func newHarness(t *testing.T) *harness {
 	}
 	x := &harness{logs: new(bytes.Buffer), seen: new(bytes.Buffer), log: audit.New(nil, audit.Table, time.Now)}
 	log := slog.New(slog.NewJSONHandler(x.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	x.h = New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
-		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now), x.log).Handler()
+	x.api = New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
+		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now), x.log)
+	x.h = x.api.Handler(NoStepUp)
 	return x
 }
 
@@ -164,5 +166,24 @@ func TestLocalOnly(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
 			}
 		})
+	}
+}
+
+// Every route that changes something asks for a passkey, except revoking. A new
+// route must be added here, so its owner has to think about it.
+func TestWhichRoutesNeedAPasskey(t *testing.T) {
+	h := New(slog.New(slog.DiscardHandler), nil, nil, nil).Handler(NoPasskeyYet) // would crash if a handler ran
+	for _, route := range []string{"PUT /secrets/A", "PATCH /secrets/A/policy", "DELETE /secrets/A", "POST /clients", "PATCH /clients/x/scope"} {
+		method, path, _ := strings.Cut(route, " ")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(createBody)))
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "passkey_required") {
+			t.Errorf("%s: %d %s, want 403 passkey_required", route, rec.Code, rec.Body)
+		}
+	}
+	x := newHarness(t)
+	x.h = x.api.Handler(NoPasskeyYet)
+	if rec := x.do("POST", "/clients/x/revoke", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("revoke: %d, want it to run without a passkey", rec.Code)
 	}
 }

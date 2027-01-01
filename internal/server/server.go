@@ -3,6 +3,8 @@
 package server
 
 import (
+	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
+	"github.com/Priyadharshan0903/valet/internal/login"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
 	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
@@ -37,6 +40,13 @@ type Options struct {
 	// Transport makes every call to a destination. nil uses the normal guarded
 	// transport. Tests pass a guarded transport with a fake resolver.
 	Transport *ssrf.Transport
+
+	// ClientSecret returns the secret of the GitHub OAuth app. It is needed only
+	// if Config.Login is set.
+	ClientSecret func(context.Context) (string, error)
+
+	// GitHub is replaced in tests. The zero value is github.com.
+	GitHub login.GitHub
 }
 
 type Server struct {
@@ -44,6 +54,7 @@ type Server struct {
 	log       *slog.Logger
 	transport *ssrf.Transport
 	tokens    *auth.Tokens
+	login     *login.Login // nil without a dashboard
 
 	limits *ratelimit.Limiter
 
@@ -61,7 +72,8 @@ func New(o Options) *Server {
 		o.Transport = ssrf.New(ssrf.Config{Log: o.Log})
 	}
 	registry := clients.NewRegistry(table.New[clients.Client](o.DB, clients.Table), time.Now)
-	return &Server{
+	replays := table.New[auth.JTI](o.DB, auth.ReplayTable)
+	s := &Server{
 		cfg:       o.Config,
 		log:       o.Log,
 		transport: o.Transport,
@@ -70,7 +82,7 @@ func New(o Options) *Server {
 			Keys:      o.Keys,
 			Clients:   registry,
 			Admin:     table.New[auth.SealedKey](o.DB, auth.AdminTable),
-			Replays:   table.New[auth.JTI](o.DB, auth.ReplayTable),
+			Replays:   replays,
 			Denylist:  table.New[auth.JTI](o.DB, auth.DenylistTable),
 			Log:       o.Log,
 			Now:       time.Now,
@@ -80,15 +92,36 @@ func New(o Options) *Server {
 		Audit:   audit.New(o.DB, audit.Table, time.Now),
 		limits:  ratelimit.New(table.New[ratelimit.Window](o.DB, ratelimit.Table), time.Now),
 	}
+	if l := o.Config.Login; l != nil {
+		s.login = login.New(login.Config{
+			Dashboard:    l.Dashboard,
+			Callback:     l.Callback,
+			ClientID:     l.GitHubClientID,
+			OwnerID:      l.GitHubOwnerID,
+			ClientSecret: o.ClientSecret,
+			Sessions:     table.New[login.Session](o.DB, auth.AdminTable),
+			UsedState:    replays,
+			Transport:    o.Transport,
+			Log:          o.Log,
+			Now:          time.Now,
+			GitHub:       cmp.Or(o.GitHub, login.RealGitHub),
+		})
+	}
+	return s
 }
 
 // Handler returns all routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	api := admin.New(s.log, s.Secrets, s.Clients, s.Audit)
+	if s.login != nil {
+		dashboard := s.login.Handler(api.Handler(admin.NoPasskeyYet))
+		mux.Handle("/auth/", dashboard)
+		mux.Handle("/admin/", dashboard)
+	}
 	if guard := s.adminGuard(); guard != nil {
-		api := admin.New(s.log, s.Secrets, s.Clients, s.Audit)
-		mux.Handle("/cli/admin/", guard(http.StripPrefix("/cli/admin", api.Handler())))
+		mux.Handle("/cli/admin/", guard(http.StripPrefix("/cli/admin", api.Handler(admin.NoStepUp))))
 	}
 
 	mux.Handle("POST /v1/token", s.tokens)

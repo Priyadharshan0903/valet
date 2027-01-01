@@ -21,7 +21,7 @@
     "index": null,
     "ttl": true,
     "backup": true,
-    "actions": ["GetItem", "PutItem"]
+    "actions": ["GetItem", "PutItem", "UpdateItem", "DeleteItem"]
   },
   "valet_jti_denylist": {
     "key": "jti",

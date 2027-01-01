@@ -80,8 +80,8 @@ func (t *Tokens) verifyProof(ctx context.Context, r *http.Request, jkt, accessTo
 
 	// Last, so that a bad proof cannot use up an ID. If the table fails, the
 	// request is refused.
-	err = useOnce(ctx, t.replays, "dpop|"+jkt+"|"+claims.ID, now)
-	if errors.Is(err, errReplay) {
+	err = UseOnce(ctx, t.replays, "dpop|"+jkt+"|"+claims.ID, now)
+	if errors.Is(err, ErrReplay) {
 		return refuse("replayed")
 	}
 	return err

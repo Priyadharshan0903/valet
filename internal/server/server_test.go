@@ -81,3 +81,32 @@ func TestAdminIsNeverOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestDashboardRoutes(t *testing.T) {
+	cfg := localDev
+	if rec := get(testServer(t, cfg), "/admin/session"); rec.Code != http.StatusNotFound {
+		t.Errorf("without a dashboard, /admin answers %d", rec.Code)
+	}
+	cfg.Login = &config.Login{
+		Dashboard: &url.URL{Scheme: "http", Host: "localhost:5173"}, Callback: &url.URL{Scheme: "http", Host: "localhost:8787", Path: "/auth/github/callback"},
+		GitHubClientID: "client-1", GitHubOwnerID: 1,
+	}
+	h := testServer(t, cfg)
+	for path, want := range map[string]int{
+		"/admin/session": http.StatusUnauthorized, "/admin/secrets": http.StatusUnauthorized, "/admin/nope": http.StatusUnauthorized,
+		"/auth/github/login": http.StatusFound, "/auth/nope": http.StatusNotFound,
+	} {
+		if rec := get(h, path); rec.Code != want {
+			t.Errorf("%s: status %d, want %d", path, rec.Code, want)
+		}
+	}
+	if to := get(h, "/auth/github/login").Header().Get("Location"); !strings.HasPrefix(to, "https://github.com/login/oauth/authorize?client_id=client-1&") {
+		t.Errorf("the login goes to %s", to)
+	}
+}
+
+func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}

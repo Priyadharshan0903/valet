@@ -43,7 +43,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	log := slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	api := admin.New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now), f.clients, f.audit)
-	srv := httptest.NewServer(admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler())))
+	srv := httptest.NewServer(admin.LocalOnly(http.StripPrefix("/cli/admin", api.Handler(admin.NoStepUp))))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	return f

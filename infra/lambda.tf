@@ -1,3 +1,11 @@
+locals {
+  dashboard = var.github_client_id != ""
+
+  # You store the secret by hand, see README.md. If Terraform made it, the value
+  # would end up in the state file.
+  client_secret_param = "/valet/github-client-secret"
+}
+
 data "archive_file" "lambda" {
   type             = "zip"
   source_file      = "${path.module}/../bin/lambda/bootstrap" # from make build-lambda
@@ -18,11 +26,16 @@ resource "aws_lambda_function" "valet" {
   timeout          = 29 # Valet itself stops after 25 s, and the gateway after 30 s
 
   environment {
-    variables = {
+    variables = merge({
       VALET_ENV        = "prod"
       VALET_KMS_KEY_ID = aws_kms_key.valet.arn
       VALET_PUBLIC_URL = "https://${local.api_host}"
-    }
+      }, local.dashboard ? {
+      VALET_DASHBOARD_URL              = "https://app.${var.domain}"
+      VALET_GITHUB_CLIENT_ID           = var.github_client_id
+      VALET_GITHUB_OWNER_ID            = tostring(var.github_owner_id)
+      VALET_GITHUB_CLIENT_SECRET_PARAM = local.client_secret_param
+    } : {})
   }
 
   depends_on = [aws_cloudwatch_log_group.lambda, aws_iam_role_policy.lambda]
@@ -70,6 +83,14 @@ data "aws_iam_policy_document" "lambda" {
         [aws_dynamodb_table.valet[statement.key].arn],
         statement.value.index == null ? [] : ["${aws_dynamodb_table.valet[statement.key].arn}/index/${statement.value.index.name}"],
       )
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.dashboard ? [1] : []
+    content {
+      actions   = ["ssm:GetParameter"]
+      resources = ["arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.client_secret_param}"]
     }
   }
 }
