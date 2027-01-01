@@ -53,7 +53,7 @@
     "index": null,
     "ttl": true,
     "backup": false,
-    "actions": ["GetItem", "PutItem", "Scan"]
+    "actions": ["GetItem", "PutItem", "DeleteItem", "Scan"]
   },
   "valet_audit": {
     "key": "client_id",
