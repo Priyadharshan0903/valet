@@ -30,7 +30,12 @@ func (s *MemStore) Put(ctx context.Context, rec SecretRecord) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recs[rec.Name] = rec.clone()
+	if s.recs[rec.Name].Revision != rec.Revision {
+		return ErrConflict
+	}
+	rec = rec.clone()
+	rec.Revision++
+	s.recs[rec.Name] = rec
 	return nil
 }
 

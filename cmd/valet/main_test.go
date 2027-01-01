@@ -27,7 +27,7 @@ func testApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{log: discardLogger(), keys: keys, store: vault.NewMemStore()}
+	return &app{cfg: config.Config{Env: config.EnvDev, Local: true}, log: discardLogger(), keys: keys, store: vault.NewMemStore()}
 }
 
 func TestRoutes(t *testing.T) {
@@ -57,6 +57,31 @@ func TestRoutes(t *testing.T) {
 				if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 					t.Fatalf("Content-Type = %q", ct)
 				}
+			}
+		})
+	}
+}
+
+func TestAdminIsMountedOnlyInLocalDev(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  config.Config
+		want int
+	}{
+		{"local dev", config.Config{Env: config.EnvDev, Local: true}, http.StatusOK},
+		{"dev on Lambda", config.Config{Env: config.EnvDev}, http.StatusNotFound},
+		{"prod", config.Config{Env: config.EnvProd, Local: true}, http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := testApp(t)
+			a.cfg = tt.cfg
+			r := httptest.NewRequest(http.MethodGet, "/cli/admin/secrets", nil)
+			r.Host = "127.0.0.1:8787"
+			rec := httptest.NewRecorder()
+			a.routes().ServeHTTP(rec, r)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
 			}
 		})
 	}

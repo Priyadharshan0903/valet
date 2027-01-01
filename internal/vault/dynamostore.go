@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -48,7 +49,8 @@ type policyItem struct {
 }
 
 type secretItem struct {
-	Name string `dynamodbav:"name"`
+	Name     string `dynamodbav:"name"`
+	Revision int    `dynamodbav:"revision"`
 	sealedItem
 	Previous    *sealedItem `dynamodbav:"previous_version,omitempty"`
 	Fingerprint string      `dynamodbav:"fingerprint"`
@@ -66,11 +68,30 @@ func (s *DynamoStore) Put(ctx context.Context, rec SecretRecord) error {
 	if rec.Name == "" {
 		return errors.New("vault: secret name is empty")
 	}
-	item, err := attributevalue.MarshalMap(toItem(rec))
+	it := toItem(rec)
+	it.Revision++
+	item, err := attributevalue.MarshalMap(it)
 	if err != nil {
 		return fmt.Errorf("vault: encode secret %s: %w", rec.Name, err)
 	}
-	if _, err := s.db.PutItem(ctx, &dynamodb.PutItemInput{TableName: &s.table, Item: item}); err != nil {
+	put := &dynamodb.PutItemInput{
+		TableName:                &s.table,
+		Item:                     item,
+		ConditionExpression:      aws.String("attribute_not_exists(#name)"),
+		ExpressionAttributeNames: map[string]string{"#name": "name"},
+	}
+	if rec.Revision > 0 {
+		put.ConditionExpression = aws.String("#revision = :revision")
+		put.ExpressionAttributeNames = map[string]string{"#revision": "revision"}
+		put.ExpressionAttributeValues = map[string]types.AttributeValue{
+			":revision": &types.AttributeValueMemberN{Value: strconv.Itoa(rec.Revision)},
+		}
+	}
+	_, err = s.db.PutItem(ctx, put)
+	if _, changed := errors.AsType[*types.ConditionalCheckFailedException](err); changed {
+		return ErrConflict
+	}
+	if err != nil {
 		return fmt.Errorf("vault: put secret %s: %w", rec.Name, err)
 	}
 	return nil
@@ -146,6 +167,7 @@ func secretKey(name string) map[string]types.AttributeValue {
 func toItem(r SecretRecord) secretItem {
 	it := secretItem{
 		Name:        r.Name,
+		Revision:    r.Revision,
 		sealedItem:  sealedItem(r.Current),
 		Fingerprint: r.Fingerprint,
 		Policy:      policyItem(r.Policy),
@@ -163,6 +185,7 @@ func toItem(r SecretRecord) secretItem {
 func (it secretItem) record() SecretRecord {
 	r := SecretRecord{
 		Name:        it.Name,
+		Revision:    it.Revision,
 		Current:     Sealed(it.sealedItem),
 		Fingerprint: it.Fingerprint,
 		Policy:      Policy(it.Policy),

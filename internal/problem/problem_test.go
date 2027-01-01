@@ -1,0 +1,47 @@
+package problem
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestWriteError(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			"problem", New(http.StatusForbidden, "host_not_allowed", "no"),
+			http.StatusForbidden, `{"status":403,"code":"host_not_allowed","title":"Forbidden","detail":"no"}`,
+		},
+		{
+			"wrapped problem", fmt.Errorf("x: %w", New(http.StatusNotFound, "secret_not_found", "")),
+			http.StatusNotFound, `{"status":404,"code":"secret_not_found","title":"Not Found"}`,
+		},
+		{
+			"internal errors are hidden", errors.New("table arn:aws:dynamodb:TESTONLY"),
+			http.StatusInternalServerError, `"code":"internal"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			WriteError(rec, slog.New(slog.NewTextHandler(io.Discard, nil)), tt.err)
+			body := rec.Body.String()
+			if rec.Code != tt.wantStatus || !strings.Contains(body, tt.wantBody) || strings.Contains(body, "TESTONLY") {
+				t.Fatalf("got %d %s", rec.Code, body)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != ContentType {
+				t.Fatalf("Content-Type = %q", ct)
+			}
+		})
+	}
+}
