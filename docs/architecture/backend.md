@@ -91,7 +91,7 @@ flowchart TB
   end
 
   subgraph doit["Do it safely"]
-    ssrf["SSRF guard<br/>internal/ssrf"]:::planned
+    ssrf["SSRF guard<br/>internal/ssrf"]
     decrypt["Decrypt secret<br/>internal/vault"]
     forward["Inject, forward, redact<br/>internal/proxy"]
   end
@@ -118,6 +118,15 @@ could return is replaced: plain, URL-encoded, JSON-escaped, hex, and base64 at
 any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
 are replaced as well (R2). A compressed response is refused, because it cannot
 be scanned (R3).
+
+The destination is reached only through `internal/ssrf`. It accepts `https` on
+port 443 and rejects a host given as an IP address in any spelling. It looks
+up DNS itself and refuses the request when any answer is in an internal range
+(F2), including IPv4-mapped IPv6, NAT64, Teredo and 6to4 forms. It then dials
+the exact address it checked while TLS verifies the certificate for the
+original host name, so a changed DNS answer cannot redirect the connection
+(F3). Redirects are not followed (F4), environment proxies are ignored and
+timeouts are fixed (F5). There is no switch to turn the guard off.
 
 ## Secret storage
 
