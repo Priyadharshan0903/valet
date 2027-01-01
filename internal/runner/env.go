@@ -50,11 +50,13 @@ func childEnv(parent []string, proxyURL, bundlePath string, catalog []api.Catalo
 	for _, v := range caVars {
 		set[v] = bundlePath
 	}
+	drop := map[string]bool{} // real keys that get no placeholder in their place
 	for _, s := range catalog {
 		_, ours := set[s.Name]
 		if ours || slices.Contains(keepVars, s.Name) || slices.Contains(proxyVars, s.Name) ||
 			strings.HasPrefix(s.Name, "LD_") || strings.HasPrefix(s.Name, "DYLD_") {
 			warnings = append(warnings, fmt.Sprintf("%s is not exported, because the command needs that variable. Use %s in the request yourself.", s.Name, s.Placeholder))
+			drop[s.Name] = !slices.Contains(keepVars, s.Name)
 			continue
 		}
 		set[s.Name] = s.Placeholder
@@ -62,7 +64,7 @@ func childEnv(parent []string, proxyURL, bundlePath string, catalog []api.Catalo
 
 	for _, kv := range parent {
 		name, _, _ := strings.Cut(kv, "=")
-		if _, replaced := set[name]; replaced || strings.HasPrefix(name, "VALET_") || slices.Contains(proxyVars, name) {
+		if _, replaced := set[name]; replaced || drop[name] || strings.HasPrefix(name, "VALET_") || slices.Contains(proxyVars, name) {
 			continue
 		}
 		env = append(env, kv)
