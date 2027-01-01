@@ -405,8 +405,8 @@ Issue 2b, proxy:
 
 ### Phase 3: SSRF guard
 Concept: safe outbound requests.
-- [ ] `ssrf` package: resolver + IP checks (F2), dial checked IP (F3), F1, F4, F5
-- [ ] Tests: each blocked range; IPv4-mapped IPv6; DNS rebinding with a fake resolver returning public then private IP; redirect to `169.254.169.254` not followed; timeout behaviour
+- [x] `ssrf` package: resolver + IP checks (F2), dial checked IP (F3), F1, F4, F5
+- [x] Tests: each blocked range; IPv4-mapped IPv6; DNS rebinding with a fake resolver returning public then private IP; redirect to `169.254.169.254` not followed; timeout behaviour
 - **Done when:** all F rules have passing tests and the proxy uses only the safe transport.
 
 ### Phase 4: Local helper

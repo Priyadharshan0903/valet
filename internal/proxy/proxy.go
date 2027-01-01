@@ -16,6 +16,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -45,9 +46,9 @@ type Handler struct {
 	timeout   time.Duration
 }
 
-// New builds a Handler. transport makes every outbound call. The handler calls
+// New builds a Handler. transport is the only outbound path. The handler calls
 // it directly, not through an http.Client, so redirects are never followed (F4).
-func New(a auth.Authenticator, secrets *vault.Opener, transport http.RoundTripper, log *slog.Logger) *Handler {
+func New(a auth.Authenticator, secrets *vault.Opener, transport *ssrf.Transport, log *slog.Logger) *Handler {
 	return &Handler{auth: a, secrets: secrets, transport: transport, log: log, timeout: totalTimeout}
 }
 

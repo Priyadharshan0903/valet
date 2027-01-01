@@ -4,18 +4,27 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json/v2"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -44,13 +53,21 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	f := &fixture{t: t, store: vault.NewMemStore(), logs: new(bytes.Buffer)}
 	f.secrets = vault.NewSecrets(keys, f.store, time.Now)
 
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv, roots := testTLSServer(t, "api.github.com", func(w http.ResponseWriter, r *http.Request) {
 		f.calls++
 		upstream(w, r)
-	}))
-	t.Cleanup(srv.Close)
+	})
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	f.h = New(auth.NewDevClient(devToken), vault.NewOpener(f.secrets), transportTo(srv), log)
+	tr := ssrf.New(ssrf.Config{
+		Log:      log,
+		Resolver: staticResolver{addrs: []netip.Addr{netip.MustParseAddr("93.184.216.34")}},
+		RootCAs:  roots,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	})
+	t.Cleanup(tr.CloseIdleConnections)
+	f.h = New(auth.NewDevClient(devToken), vault.NewOpener(f.secrets), tr, log)
 
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
 		AllowedHosts:   []string{"api.github.com"},
@@ -61,14 +78,51 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	return f
 }
 
-// transportTo sends every host to srv and trusts only its certificate.
-func transportTo(srv *httptest.Server) *http.Transport {
-	tr := srv.Client().Transport.(*http.Transport).Clone()
-	tr.TLSClientConfig.ServerName = "example.com" // the name in httptest's certificate
-	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+type staticResolver struct {
+	addrs []netip.Addr
+}
+
+func (r staticResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return r.addrs, nil
+}
+
+// testTLSServer serves h with a certificate valid for host. The returned pool
+// trusts only that certificate.
+func testTLSServer(t *testing.T, host string, h http.HandlerFunc) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return tr
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: host},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		DNSNames:              []string{host},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(parsed)
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
+		MinVersion:   tls.VersionTLS12,
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv, pool
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
