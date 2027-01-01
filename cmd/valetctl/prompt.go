@@ -17,8 +17,18 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
-// pasteGap is how long the prompt waits for the rest of a paste after a line end.
+// pasteGap is how long the prompt waits for the rest of a paste after a line end,
+// in a terminal that does not mark where a paste ends.
 const pasteGap = 200 * time.Millisecond
+
+// Nearly every terminal can put these marks around a paste ("bracketed paste").
+// Then a slow connection cannot make half a paste look like all of it.
+const (
+	pasteMarksOn  = "\x1b[?2004h"
+	pasteMarksOff = "\x1b[?2004l"
+	pasteStart    = "\x1b[200~"
+	pasteEnd      = "\x1b[201~"
+)
 
 var (
 	errInterrupted = errors.New("interrupted")
@@ -35,6 +45,9 @@ func readHidden(ctx context.Context, tty *os.File) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = term.Restore(fd, old) }()
+	// A terminal that cannot do this ignores it.
+	_, _ = io.WriteString(tty, pasteMarksOn)
+	defer func() { _, _ = io.WriteString(tty, pasteMarksOff) }()
 	return readPaste(ctx, tty, pasteGap)
 }
 
@@ -69,8 +82,26 @@ func readPaste(ctx context.Context, r io.Reader, gap time.Duration) ([]byte, err
 	// more than allowed is enough for the caller to see that it is too large.
 	value := make([]byte, 0, vault.MaxValueSize+1)
 	fail := func(err error) ([]byte, error) { vault.Zero(value[:cap(value)]); return nil, err }
-	var ended, more bool
+	var ended, more, pasting, interrupted bool
+	var mark []byte // what has arrived of pasteStart or pasteEnd
 	var quiet <-chan time.Time
+	add := func(b byte) {
+		switch {
+		case b == 0x03: // Ctrl-C
+			interrupted = true
+		case b == '\r' || b == '\n' || b == 0x04: // Enter, Ctrl-D
+			ended = true
+		case ended:
+			more = true
+		case b == 0x7f || b == 0x08: // Backspace
+			_, size := utf8.DecodeLastRune(value)
+			value = value[:len(value)-size]
+		case b == 0x15: // Ctrl-U
+			value = value[:0]
+		case len(value) < cap(value):
+			value = append(value, b)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -91,25 +122,34 @@ func readPaste(ctx context.Context, r io.Reader, gap time.Duration) ([]byte, err
 				return fail(readErr)
 			}
 			for _, b := range chunk {
-				switch {
-				case b == 0x03: // Ctrl-C
-					vault.Zero(chunk)
-					return fail(errInterrupted)
-				case b == '\r' || b == '\n' || b == 0x04: // Enter, Ctrl-D
-					ended = true
-				case ended:
-					more = true
-				case b == 0x7f || b == 0x08: // Backspace
-					_, size := utf8.DecodeLastRune(value)
-					value = value[:len(value)-size]
-				case b == 0x15: // Ctrl-U
-					value = value[:0]
-				case len(value) < cap(value):
-					value = append(value, b)
+				if len(mark) == 0 && b != pasteStart[0] {
+					add(b)
+					continue
+				}
+				mark = append(mark, b)
+				switch m := string(mark); {
+				case m == pasteStart || m == pasteEnd:
+					pasting = m == pasteStart
+					mark = mark[:0]
+				case !strings.HasPrefix(pasteStart, m) && !strings.HasPrefix(pasteEnd, m):
+					// Not a mark after all. The last byte may start the next one.
+					keep := 0
+					if b == pasteStart[0] && len(mark) > 1 {
+						keep = 1
+					}
+					for _, b := range mark[:len(mark)-keep] {
+						add(b)
+					}
+					mark = append(mark[:0], mark[len(mark)-keep:]...)
 				}
 			}
 			vault.Zero(chunk)
-			if ended {
+			switch {
+			case interrupted:
+				return fail(errInterrupted)
+			case pasting:
+				quiet = nil // the end of the paste will say so
+			case ended:
 				quiet = time.After(gap)
 			}
 		}

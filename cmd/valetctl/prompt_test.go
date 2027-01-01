@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -33,6 +34,13 @@ func TestReadPaste(t *testing.T) {
 		{"Ctrl-C", []string{"abc", "\x03"}, "", errInterrupted},
 		{"a pasted PEM key", []string{pem}, "", errManyLines},
 		{"a pasted PEM key in pieces", []string{pem[:30], pem[30:]}, "", errManyLines},
+		{"a marked paste", []string{pasteStart + "abc" + pasteEnd, "\r"}, "abc", nil},
+		{"a marked paste with a line end", []string{pasteStart + "abc\r" + pasteEnd}, "abc", nil},
+		{"a marked PEM key", []string{pasteStart + pem + pasteEnd}, "", errManyLines},
+		{"marks in pieces", []string{"a\x1b", "[20", "0~b", "\x1b[2", "01~c\r"}, "abc", nil},
+		{"two pastes", []string{pasteStart + "ab" + pasteEnd + pasteStart + "c" + pasteEnd + "\r"}, "abc", nil},
+		{"almost a mark", []string{"a\x1b[20\x1b\x1b[200~b" + pasteEnd + "\x1b\r"}, "a\x1b[20\x1bb\x1b", nil},
+		{"Ctrl-C in a paste that never ends", []string{pasteStart + "abc\r", "\x03"}, "", errInterrupted},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,6 +65,29 @@ func TestReadPaste(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Over a slow connection the rest of a paste can arrive long after its first line.
+func TestReadPasteWaitsForTheEndOfAMarkedPaste(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
+		defer r.Close()
+		taken := make(chan bool, 1)
+		go func() {
+			_, err1 := io.WriteString(w, pasteStart+"first line\r")
+			time.Sleep(time.Minute)
+			_, err2 := io.WriteString(w, "TESTONLY\r"+pasteEnd)
+			taken <- err1 == nil && err2 == nil
+		}()
+		got, err := readPaste(t.Context(), r, pasteGap)
+		r.Close()
+		if !errors.Is(err, errManyLines) || got != nil {
+			t.Errorf("got %q, err %v; want %v", got, err, errManyLines)
+		}
+		if !<-taken {
+			t.Error("the rest of the paste was left for the shell")
+		}
+	})
 }
 
 func TestReadPasteLimitsTheSize(t *testing.T) {
