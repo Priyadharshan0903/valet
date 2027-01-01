@@ -16,7 +16,7 @@ import (
 
 func TestRunCommand(t *testing.T) {
 	srv := valettest.Start(t, func(http.ResponseWriter, *http.Request) {})
-	home := t.TempDir()
+	home := filepath.Join(t.TempDir(), "home[1]") // brackets mean something in a file pattern
 	addKey := func(name string, register bool) {
 		t.Helper()
 		key, err := valet.GenerateKey()
