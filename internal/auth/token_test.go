@@ -119,6 +119,21 @@ func (f *tokenFixture) accessToken() string {
 	return out.AccessToken
 }
 
+// A name that no client can have must not reach DynamoDB, which refuses long keys
+// with an error of its own.
+func TestLongSubjectIsNotLookedUp(t *testing.T) {
+	f := newTokenFixture(t)
+	f.cfg.Clients = clients.NewRegistry(table.New[clients.Client](dynamotest.Down(), clients.Table), f.cfg.Now)
+	f.tokens = NewTokens(f.cfg)
+	for length, status := range map[int]int{128: http.StatusInternalServerError, 129: http.StatusUnauthorized} {
+		c := f.claims()
+		c.Subject = strings.Repeat("a", length)
+		if rec, _ := f.exchange(signJWT(t, jose.EdDSA, f.key, "JWT", c)); rec.Code != status {
+			t.Errorf("%d characters: %d %s, want %d", length, rec.Code, rec.Body, status)
+		}
+	}
+}
+
 func TestTokenEndpointRefusesBadAssertions(t *testing.T) {
 	f := newTokenFixture(t)
 	otherKey, other := f.register("other")

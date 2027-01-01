@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,7 +146,8 @@ func TestRevokeMeansEveryClientWithTheName(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := &clientFixture{fixture: &fixture{t: t, url: srv.URL}, home: t.TempDir()}
-	if code, _, errOut := f.run("client", "revoke", "laptop"); code != 0 || len(revoked) != 2 {
-		t.Errorf("exit %d, %q, revoked %v; want cli_1 and cli_2", code, errOut, revoked)
+	want := []string{"/cli/admin/clients/cli_1/revoke", "/cli/admin/clients/cli_2/revoke"}
+	if code, _, errOut := f.run("client", "revoke", "laptop"); code != 0 || !slices.Equal(revoked, want) {
+		t.Errorf("exit %d, %q, revoked %v, want %v", code, errOut, revoked, want)
 	}
 }
