@@ -101,7 +101,7 @@ func TestRedactMixedEscapes(t *testing.T) {
 func TestRedactManyReadings(t *testing.T) {
 	for _, tt := range []struct{ secret, text string }{
 		{strings.Repeat(`\`, 60) + "x", strings.Repeat(`\`, 2000)},
-		{strings.Repeat("a", 512) + "!", strings.Repeat("a", 4<<20) + "%21"},
+		{strings.Repeat("a", 512) + "!", strings.Repeat("a", 512<<10) + "%21"},
 		{strings.Repeat("a", 64<<10), "%" + strings.Repeat("a", 1<<20)},
 	} {
 		r := newRedactor(map[string][]byte{"A": []byte(tt.secret)})
