@@ -28,8 +28,9 @@ export function SecretsPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const toast = useToast();
   const stepUp = useStepUp();
-  const close = () => setDialog(null);
-  const done = (msg: string) => (toast(msg), list.reload());
+  // Also after a cancel: if a save failed because the secret has changed, the next
+  // dialog must start from what it is now.
+  const close = () => (setDialog(null), list.reload());
 
   return (
     <>
@@ -109,13 +110,13 @@ export function SecretsPage() {
       )}
 
       {dialog?.kind === "create" && (
-        <CreateModal onClose={close} onSaved={() => (close(), done("Secret created"))} />
+        <CreateModal onClose={close} onSaved={() => (close(), toast("Secret created"))} />
       )}
       {dialog?.kind === "rotate" && (
-        <RotateModal secret={dialog.secret} onClose={close} onSaved={() => (close(), done("Secret rotated"))} />
+        <RotateModal secret={dialog.secret} onClose={close} onSaved={() => (close(), toast("Secret rotated"))} />
       )}
       {dialog?.kind === "policy" && (
-        <PolicyModal secret={dialog.secret} onClose={close} onSaved={() => (close(), done("Policy updated"))} />
+        <PolicyModal secret={dialog.secret} onClose={close} onSaved={() => (close(), toast("Policy updated"))} />
       )}
       {dialog?.kind === "delete" && (
         <ConfirmModal
@@ -126,7 +127,7 @@ export function SecretsPage() {
           onConfirm={async () => {
             if (!(await stepUp(`Delete secret ${dialog.secret.name}`))) return;
             await api.deleteSecret(dialog.secret.name);
-            done("Secret deleted");
+            toast("Secret deleted");
           }}
         />
       )}
