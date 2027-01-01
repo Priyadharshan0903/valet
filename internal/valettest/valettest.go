@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/config"
+	"github.com/Priyadharshan0903/valet/internal/login"
+	"github.com/Priyadharshan0903/valet/internal/login/logintest"
 	"github.com/Priyadharshan0903/valet/internal/server"
 	"github.com/Priyadharshan0903/valet/internal/ssrf/ssrftest"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -44,26 +47,68 @@ type Server struct {
 // Start runs Valet until the test ends.
 func Start(t *testing.T, destination http.HandlerFunc) *Server {
 	t.Helper()
+	return start(t, "127.0.0.1:0", "", destination)
+}
+
+// OwnerID is the GitHub account that may sign in to the dashboard.
+const OwnerID = 4242
+
+// StartDashboard runs Valet at addr with a dashboard at the address given.
+// Signing in goes to a fake GitHub, which agrees at once.
+func StartDashboard(t *testing.T, addr, dashboard string) *Server {
+	t.Helper()
+	return start(t, addr, dashboard, nil)
+}
+
+func start(t *testing.T, addr, dashboard string, destination http.Handler) *Server {
+	t.Helper()
 	keys, err := vault.NewEphemeralLocalKeyProvider()
 	if err != nil {
 		t.Fatal(err)
 	}
-	upstream := httptest.NewTLSServer(destination)
-	t.Cleanup(upstream.Close)
 
 	// The public URL must be known before the routes exist, because tokens and
 	// proofs are bound to it.
-	front := httptest.NewUnstartedServer(nil)
-	public := &url.URL{Scheme: "http", Host: front.Listener.Addr().String()}
-	log := slog.New(slog.DiscardHandler)
-	s := &Server{URL: public.String(), Server: server.New(server.Options{
-		Config: config.Config{Env: config.EnvDev, Local: true, PublicURL: public},
-		Log:    log, Keys: keys, Transport: ssrftest.Transport(upstream, log),
-	})}
-	front.Config.Handler = s.record(s.Handler())
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := &url.URL{Scheme: "http", Host: listener.Addr().String()}
+	options := server.Options{Config: config.Config{Env: config.EnvDev, Local: true, PublicURL: public}, Log: slog.New(slog.DiscardHandler), Keys: keys}
+	if dashboard != "" {
+		github := &logintest.GitHub{UserID: OwnerID}
+		page := httptest.NewServer(github)
+		t.Cleanup(page.Close)
+		destination = github
+		app, err := url.Parse(dashboard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		public.Host = "localhost:" + public.Port() // the same site as the dashboard
+		options.Config.Login = &config.Login{
+			Domain: app.Hostname(), Dashboard: app, Callback: public.JoinPath(config.CallbackPath),
+			GitHubClientID: logintest.ClientID, GitHubOwnerID: OwnerID,
+		}
+		options.ClientSecret = func(context.Context) (string, error) { return logintest.ClientSecret, nil }
+		options.GitHub = login.GitHub{AuthURL: page.URL + "/authorize", TokenURL: "https://example.com/token", UserURL: "https://example.com/user"}
+	}
+	upstream := httptest.NewTLSServer(destination)
+	t.Cleanup(upstream.Close)
+	options.Transport = ssrftest.Transport(upstream, options.Log)
+
+	srv, err := server.New(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{URL: public.String(), Server: srv}
+	front := httptest.NewUnstartedServer(s.record(s.Handler()))
+	_ = front.Listener.Close()
+	front.Listener = listener
 	front.Start()
 	t.Cleanup(front.Close)
-
+	if dashboard != "" {
+		return s
+	}
 	s.SetSecret(t, "GITHUB_TOKEN", RealKey, vault.Policy{AllowedHosts: []string{ssrftest.Host}, AllowedRoutes: []string{"GET /user"}})
 	return s
 }

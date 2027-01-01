@@ -3,12 +3,9 @@ package login
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/auth"
+	"github.com/Priyadharshan0903/valet/internal/login/logintest"
 	"github.com/Priyadharshan0903/valet/internal/ssrf/ssrftest"
 	"github.com/Priyadharshan0903/valet/internal/table"
 )
@@ -25,8 +23,8 @@ import (
 const (
 	ownerID   = 4242
 	dashboard = "https://app.example.com"
-	appSecret = "TESTONLY-client-secret"
-	ghToken   = "gho_TESTONLY0000000000000000"
+	appSecret = logintest.ClientSecret
+	ghToken   = logintest.GitHubToken
 )
 
 // fixture is a Login with a fake GitHub, and a browser that keeps its cookies.
@@ -38,55 +36,35 @@ type fixture struct {
 	logs    *bytes.Buffer
 	cookies map[string]*http.Cookie
 	apiHits []string
-
-	// What the fake GitHub knows.
-	userID    int64
-	challenge string
-	usedCodes map[string]bool
+	github  *logintest.GitHub
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, now: time.Now(), logs: new(bytes.Buffer), cookies: map[string]*http.Cookie{}, userID: ownerID, usedCodes: map[string]bool{}}
-	github := httptest.NewTLSServer(http.HandlerFunc(f.github))
+	f := &fixture{t: t, now: time.Now(), logs: new(bytes.Buffer), cookies: map[string]*http.Cookie{}, github: &logintest.GitHub{UserID: ownerID}}
+	github := httptest.NewTLSServer(f.github)
 	t.Cleanup(github.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	app, _ := url.Parse(dashboard)
 	callback, _ := url.Parse("https://api.example.com/auth/github/callback")
-	f.login = New(Config{
-		Dashboard: app, Callback: callback, ClientID: "client-1", OwnerID: ownerID,
+	var err error
+	f.login, err = New(Config{
+		Domain: "example.com", Dashboard: app, Callback: callback, ClientID: "client-1", OwnerID: ownerID,
 		ClientSecret: func(context.Context) (string, error) { return appSecret, nil },
-		Sessions:     table.New[Session](nil, auth.AdminTable), UsedState: table.New[auth.JTI](nil, auth.ReplayTable),
+		Sessions:     table.New[Session](nil, auth.AdminTable), UsedIDs: table.New[auth.JTI](nil, auth.ReplayTable),
+		Records: Records{
+			Passkeys: table.New[PasskeyList](nil, auth.AdminTable), Challenges: table.New[Challenge](nil, auth.AdminTable), Codes: table.New[EnrollCode](nil, auth.AdminTable),
+		},
 		Transport: ssrftest.Transport(github, log), Log: log, Now: func() time.Time { return f.now },
 		GitHub: GitHub{AuthURL: "https://example.com/authorize", TokenURL: "https://example.com/token", UserURL: "https://example.com/user"},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.h = f.login.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.apiHits = append(f.apiHits, r.Method+" "+r.URL.Path)
 	}))
 	return f
-}
-
-// github checks what Valet sends as strictly as the real one.
-func (f *fixture) github(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	switch r.URL.Path {
-	case "/token":
-		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-		code := r.FormValue("code")
-		if r.FormValue("client_id") != "client-1" || r.FormValue("client_secret") != appSecret || code != "good" || f.usedCodes[code] ||
-			base64.RawURLEncoding.EncodeToString(sum[:]) != f.challenge {
-			_, _ = io.WriteString(w, `{"error":"bad_verification_code","error_description":"TESTONLY-description"}`)
-			return
-		}
-		f.usedCodes[code] = true
-		_, _ = io.WriteString(w, `{"access_token":"`+ghToken+`","token_type":"bearer","scope":""}`)
-	case "/user":
-		if r.Header.Get("Authorization") != "Bearer "+ghToken {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		fmt.Fprintf(w, `{"login":"Owner","id":%d,"name":"x"}`, f.userID)
-	}
 }
 
 func (f *fixture) do(method, target string, header ...string) *httptest.ResponseRecorder {
@@ -122,7 +100,7 @@ func (f *fixture) begin() string {
 	if q.Get("client_id") != "client-1" || q.Get("redirect_uri") != "https://api.example.com/auth/github/callback" || q.Get("code_challenge_method") != "S256" || q.Has("scope") {
 		f.t.Fatalf("the request to GitHub is %v", q)
 	}
-	f.challenge = q.Get("code_challenge")
+	f.github.Challenge = q.Get("code_challenge")
 	return q.Get("state")
 }
 
@@ -194,7 +172,7 @@ func TestRefusedLogins(t *testing.T) {
 		run  func(f *fixture) string
 		want string
 	}{
-		"another GitHub user": {func(f *fixture) string { f.userID = 1; return f.callback(good + f.begin()) }, loginNotAllowed},
+		"another GitHub user": {func(f *fixture) string { f.github.UserID = 1; return f.callback(good + f.begin()) }, loginNotAllowed},
 		"wrong state":         {func(f *fixture) string { f.begin(); return f.callback(good + "x") }, loginExpired},
 		"no state":            {func(f *fixture) string { f.begin(); return f.callback("code=good") }, loginExpired},
 		"no cookie":           {func(f *fixture) string { s := f.begin(); clear(f.cookies); return f.callback(good + s) }, loginExpired},
@@ -210,8 +188,12 @@ func TestRefusedLogins(t *testing.T) {
 			f.cookies[cookie.Name] = cookie
 			return f.callback(good + state)
 		}, loginExpired},
-		"wrong code":        {func(f *fixture) string { return f.callback("code=TESTONLY-code&state=" + f.begin()) }, loginFailed},
-		"stolen code":       {func(f *fixture) string { s := f.begin(); f.challenge = "of another login"; return f.callback(good + s) }, loginFailed},
+		"wrong code": {func(f *fixture) string { return f.callback("code=TESTONLY-code&state=" + f.begin()) }, loginFailed},
+		"stolen code": {func(f *fixture) string {
+			s := f.begin()
+			f.github.Challenge = "of another login"
+			return f.callback(good + s)
+		}, loginFailed},
 		"cancelled":         {func(f *fixture) string { return f.callback("error=access_denied&state=" + f.begin()) }, loginCancelled},
 		"no secret for app": {func(f *fixture) string { f.login.ClientSecret = noSecret; return f.callback(good + f.begin()) }, loginFailed},
 	} {
@@ -284,7 +266,7 @@ func TestChangesNeedOriginAndToken(t *testing.T) {
 	f := newFixture(t)
 	other := f.signIn()
 	clear(f.cookies)
-	f.usedCodes = map[string]bool{}
+	f.github.Reset()
 	csrf := f.signIn()
 	if csrf == other {
 		t.Fatal("two sessions share a CSRF token")

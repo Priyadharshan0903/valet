@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
@@ -284,12 +283,8 @@ func (c *cli) secretDelete(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*yes {
-		fmt.Fprintf(c.stderr, "Delete %s? This cannot be undone. [y/N] ", name)
-		answer, _ := bufio.NewReader(c.stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			return errors.New("not deleted")
-		}
+	if !*yes && !c.confirm("Delete "+name+"? This cannot be undone.") {
+		return errors.New("not deleted")
 	}
 	if err := client.call(ctx, "DELETE", "/secrets/"+name, nil, nil); err != nil {
 		return err

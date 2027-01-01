@@ -284,16 +284,26 @@ npm run dev    # http://localhost:5173, mock API by default
 ```
 
 To sign in with GitHub and see a real Valet, follow
-[`web/README.md`](web/README.md). For now the dashboard can read everything and
-revoke a client. Other changes need a passkey, which the next step of the plan
-adds, so use `valetctl` for them.
+[`web/README.md`](web/README.md).
+
+You can look at everything and revoke a client with just your login. Every other
+change needs a passkey check from the last 5 minutes. For your first passkey, get
+a code and paste it when the dashboard asks for it:
+
+```sh
+valetctl admin passkey-enroll   # works once, for 10 minutes
+```
+
+Add a second passkey from the menu under your name. If you lose them all,
+`valetctl admin passkey-reset` removes them so that you can start again.
 
 ### Tests and checks
 
 ```sh
 make test      # all tests with the race detector (DynamoDB tests are skipped)
 make test-db   # the same, plus the DynamoDB tests (needs Docker)
-make check     # build, test, lint and vuln: everything CI runs
+make check     # build, test, lint and vuln
+make test-browser   # the dashboard in a real Chrome (set CHROMEWEBDRIVER to chromedriver's directory)
 make help      # list every target
 ```
 

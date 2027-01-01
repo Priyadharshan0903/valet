@@ -31,6 +31,7 @@ type Session struct {
 	Login     string    `dynamodbav:"github_login"` // for display only
 	CreatedAt time.Time `dynamodbav:"created_at"`
 	SeenAt    time.Time `dynamodbav:"seen_at"`
+	PasskeyAt time.Time `dynamodbav:"passkey_at"` // the last passkey check, zero if none
 	ExpiresAt int64     `dynamodbav:"expires_at"` // the absolute limit
 }
 

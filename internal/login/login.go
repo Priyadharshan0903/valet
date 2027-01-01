@@ -5,11 +5,14 @@ package login
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"golang.org/x/oauth2"
 
 	"github.com/Priyadharshan0903/valet/internal/auth"
@@ -20,6 +23,7 @@ import (
 
 // Config lists what a Login needs. All fields are required.
 type Config struct {
+	Domain    string   // what the dashboard and Valet share, such as example.com
 	Dashboard *url.URL // where the dashboard is served, such as https://app.example.com
 	Callback  *url.URL // Valet's own callback, as registered at GitHub
 	ClientID  string
@@ -29,7 +33,8 @@ type Config struct {
 	ClientSecret func(context.Context) (string, error)
 
 	Sessions  *table.Table[Session]
-	UsedState *table.Table[auth.JTI] // each login attempt counts once
+	Records   Records
+	UsedIDs   *table.Table[auth.JTI] // login attempts, challenges and codes count once
 	Transport http.RoundTripper      // for the calls to GitHub
 	Log       *slog.Logger
 	Now       func() time.Time
@@ -50,19 +55,32 @@ var RealGitHub = GitHub{
 
 type Login struct {
 	Config
-	oauth  oauth2.Config
-	origin string
+	oauth    oauth2.Config
+	webauthn *webauthn.WebAuthn
+	origin   string
 }
 
-func New(c Config) *Login {
+func New(c Config) (*Login, error) {
+	origin := c.Dashboard.Scheme + "://" + c.Dashboard.Host
+	wa, err := webauthn.New(&webauthn.Config{
+		RPID: c.Domain, RPDisplayName: "Valet", RPOrigins: []string{origin},
+		AuthenticatorSelection: protocol.AuthenticatorSelection{
+			UserVerification: protocol.VerificationRequired, // a fingerprint, a face or a PIN
+			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
 	return &Login{
-		Config: c,
-		origin: c.Dashboard.Scheme + "://" + c.Dashboard.Host,
+		Config:   c,
+		webauthn: wa,
+		origin:   origin,
 		oauth: oauth2.Config{
 			ClientID: c.ClientID, RedirectURL: c.Callback.String(), // no scopes: the public profile is enough
 			Endpoint: oauth2.Endpoint{AuthURL: c.GitHub.AuthURL, TokenURL: c.GitHub.TokenURL, AuthStyle: oauth2.AuthStyleInParams},
 		},
-	}
+	}, nil
 }
 
 // Handler serves /auth, and api under /admin. It checks the caller before api
@@ -73,6 +91,7 @@ func (l *Login) Handler(api http.Handler) http.Handler {
 	mux.HandleFunc("GET "+config.CallbackPath, l.finish)
 	mux.Handle("POST /auth/logout", l.cors(l.owner(http.HandlerFunc(l.logout))))
 	mux.Handle("GET /admin/session", l.cors(l.owner(http.HandlerFunc(l.session))))
+	l.passkeyRoutes(mux)
 	mux.Handle("/admin/", l.cors(l.owner(http.StripPrefix("/admin", api))))
 	mux.Handle("OPTIONS /auth/logout", l.cors(nil))
 	return mux

@@ -71,7 +71,10 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	srv := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db, ClientSecret: clientSecret(cfg.Login)})
+	srv, err := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db, ClientSecret: clientSecret(cfg.Login)})
+	if err != nil {
+		return err
+	}
 	if !cfg.Local {
 		awslambda.Start(srv.Handler(), logger) // does not return
 		return nil

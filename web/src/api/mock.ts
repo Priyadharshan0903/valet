@@ -10,6 +10,7 @@ import type {
   ClientScope,
   CreateClientInput,
   CreateSecretInput,
+  Passkey,
   SecretMeta,
   SecretPolicy,
   Session,
@@ -27,6 +28,8 @@ const id = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 
 const SESSION_KEY = "valet.mock.session";
 const SESSION: Session = { github_login: "octocat", github_id: 1 };
+
+let passkeys: Passkey[] = [{ id: "pk_laptop", name: "Laptop", created_at: ago(60 * 24 * 40), last_used_at: ago(60 * 5) }];
 
 let secrets: SecretMeta[] = [
   {
@@ -261,6 +264,19 @@ export function createMockApi(): AdminApi {
     async logout() {
       sessionStorage.removeItem(SESSION_KEY);
       return delay(undefined, 100);
+    },
+
+    async listPasskeys() {
+      return delay(passkeys);
+    },
+    // Real WebAuthn needs a server that checks the answer, so the mock only waits.
+    async checkPasskey() {
+      await new Promise((r) => setTimeout(r, 600));
+    },
+    async addPasskey(name: string) {
+      const p: Passkey = { id: id("pk"), name, created_at: new Date().toISOString(), last_used_at: null };
+      passkeys = [...passkeys, p];
+      return delay(p);
     },
 
     async listSecrets() {
