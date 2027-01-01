@@ -107,10 +107,10 @@ func TestDashboardContract(t *testing.T) {
 	}
 }
 
-// compare returns how got differs in shape from want. null fits everything,
-// because an example shows only one of the possible values.
+// compare returns how got differs in shape from want. A null in want fits
+// everything, because an example shows only one of the possible values.
 func compare(want, got any, at string) []string {
-	if want == nil || got == nil {
+	if want == nil {
 		return nil
 	}
 	if a, b := fmt.Sprintf("%T", want), fmt.Sprintf("%T", got); a != b {
@@ -156,6 +156,9 @@ func TestCompareFindsDrift(t *testing.T) {
 		{`{"a":1}`, `{"a":"1"}`, true},
 		{`[{"a":1}]`, `[{"a":1},{"a":true}]`, true},
 		{`[1]`, `[]`, true},
+		{`{"a":1}`, `{"a":null}`, true},
+		{`{"a":{"b":1}}`, `null`, true},
+		{`[1]`, `[null]`, true},
 	} {
 		var want, got any
 		if json.Unmarshal([]byte(tt.want), &want) != nil || json.Unmarshal([]byte(tt.got), &got) != nil {

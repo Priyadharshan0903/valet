@@ -33,6 +33,7 @@ const RealKey = "ghp_TESTONLY000000000000000000000000000"
 // Request is what arrived at Valet.
 type Request struct {
 	Method, Path string
+	URI          string // the path and query as they were sent
 	Header       http.Header
 	Body         string
 }
@@ -168,7 +169,7 @@ func (s *Server) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
-		s.requests = append(s.requests, Request{r.Method, r.URL.Path, r.Header.Clone(), string(body)})
+		s.requests = append(s.requests, Request{r.Method, r.URL.Path, r.RequestURI, r.Header.Clone(), string(body)})
 		s.mu.Unlock()
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)

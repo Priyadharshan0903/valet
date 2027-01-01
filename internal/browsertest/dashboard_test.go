@@ -133,8 +133,8 @@ func TestDashboard(t *testing.T) {
 	}
 
 	for _, r := range srv.Requests() {
-		if strings.Contains(r.Path, "TESTONLY") {
-			t.Errorf("a secret value is in a URL: %s", r.Path)
+		if strings.Contains(r.URI, "TESTONLY") {
+			t.Errorf("a secret value is in a URL: %s", r.URI)
 		}
 	}
 }
