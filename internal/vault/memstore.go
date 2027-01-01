@@ -31,12 +31,11 @@ func (s *MemStore) Put(ctx context.Context, rec SecretRecord) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old := s.recs[rec.Name]
-	if old.Revision != rec.Revision || rec.Revision > 0 && !old.CreatedAt.Equal(rec.CreatedAt) {
+	if s.recs[rec.Name].Revision != rec.Revision {
 		return ErrConflict
 	}
 	rec = rec.clone()
-	rec.Revision++
+	rec.Revision = rec.nextRevision()
 	s.recs[rec.Name] = rec
 	return nil
 }
@@ -93,5 +92,18 @@ func (s *MemStore) Touch(ctx context.Context, name string, usedAt time.Time) err
 	}
 	rec.LastUsedAt = usedAt
 	s.recs[name] = rec
+	return nil
+}
+
+func (s *MemStore) DropPrevious(ctx context.Context, name string, rotatedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rec, ok := s.recs[name]; ok && rec.RotatedAt.Equal(rotatedAt) {
+		rec.Previous = nil
+		s.recs[name] = rec
+	}
 	return nil
 }

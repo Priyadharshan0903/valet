@@ -82,7 +82,7 @@ func (s *Secrets) Set(ctx context.Context, name string, value []byte, policy *Po
 	if err := s.store.Put(ctx, rec); err != nil {
 		return SecretMeta{}, false, err
 	}
-	rec.Revision++
+	rec.Revision = rec.nextRevision()
 	return rec.Meta(), created, nil
 }
 
@@ -100,7 +100,7 @@ func (s *Secrets) SetPolicy(ctx context.Context, name string, policy Policy, rev
 	if err := s.store.Put(ctx, rec); err != nil {
 		return SecretMeta{}, err
 	}
-	rec.Revision++
+	rec.Revision = rec.nextRevision()
 	return rec.Meta(), nil
 }
 
@@ -109,8 +109,7 @@ func (s *Secrets) List(ctx context.Context) ([]SecretMeta, error) { return s.sto
 func (s *Secrets) Delete(ctx context.Context, name string) error { return s.store.Delete(ctx, name) }
 
 // read returns a record without its previous version once that is 24 h old. It
-// saves nothing, so the revision is still the one that the owner has seen.
-// DynamoDB's TTL cannot do this, because it deletes whole items.
+// saves nothing. DynamoDB's TTL cannot do this, because it deletes whole items.
 func (s *Secrets) read(ctx context.Context, name string) (rec SecretRecord, expired bool, err error) {
 	rec, err = s.store.Get(ctx, name)
 	if err != nil || rec.Previous == nil || s.now().Sub(rec.RotatedAt) < PreviousTTL {
@@ -124,19 +123,12 @@ func (s *Secrets) read(ctx context.Context, name string) (rec SecretRecord, expi
 // save the record, so it drops the old version from the store itself.
 func (s *Secrets) load(ctx context.Context, name string) (SecretRecord, error) {
 	rec, expired, err := s.read(ctx, name)
-	if err != nil || !expired {
-		return rec, err
-	}
-	err = s.store.Put(ctx, rec)
-	if errors.Is(err, ErrConflict) {
-		// Another request dropped it first, or the owner changed the secret. Either
-		// way the stored record is the right one, and this request must not fail.
-		return s.store.Get(ctx, name)
+	if err == nil && expired {
+		err = s.store.DropPrevious(ctx, name, rec.RotatedAt)
 	}
 	if err != nil {
 		return SecretRecord{}, err
 	}
-	rec.Revision++
 	return rec, nil
 }
 

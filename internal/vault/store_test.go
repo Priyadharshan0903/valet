@@ -68,7 +68,7 @@ func testCRUD(t *testing.T, s SecretStore) {
 		t.Fatal(err)
 	}
 	want := sampleRecord("GITHUB_TOKEN")
-	want.Revision = 1
+	want.Revision = want.nextRevision()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get returned %+v, want %+v", got, want)
 	}
@@ -111,7 +111,7 @@ func testEveryField(t *testing.T, s SecretStore) {
 		t.Fatal(err)
 	}
 
-	want.Revision = 1
+	want.Revision = want.nextRevision()
 
 	got, err := s.Get(ctx, want.Name)
 	if err != nil {
@@ -163,17 +163,51 @@ func testConflicts(t *testing.T, s SecretStore) {
 		t.Errorf("saving a deleted secret: err = %v, want ErrConflict", err)
 	}
 
-	// And it must not replace a new secret that got the same name and revision.
+	// And it must not replace a new secret with the same name, however often that changed.
 	again := sampleRecord("A")
-	again.CreatedAt = again.CreatedAt.Add(time.Nanosecond)
-	for range second.Revision {
+	again.CreatedAt = again.CreatedAt.Add(time.Second)
+	for range 3 {
 		if err := s.Put(ctx, again); err != nil {
 			t.Fatal(err)
 		}
-		again.Revision++
+		again.Revision = again.nextRevision()
+		if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
+			t.Errorf("saving over a secret that was created again: err = %v, want ErrConflict", err)
+		}
 	}
-	if err := s.Put(ctx, second); !errors.Is(err, ErrConflict) {
-		t.Errorf("saving over a secret that was created again: err = %v, want ErrConflict", err)
+}
+
+func TestStoreDropPrevious(t *testing.T) { testStores(t, testDropPrevious) }
+
+func testDropPrevious(t *testing.T, s SecretStore) {
+	ctx := context.Background()
+	rec := sampleRecord("A")
+	rec.Previous = &Sealed{Ciphertext: []byte("old"), Nonce: make([]byte, 12), EncryptedDataKey: []byte("old key"), Version: 1}
+	if err := s.Put(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.Revision = rec.nextRevision()
+	for _, tt := range []struct {
+		name      string
+		rotatedAt time.Time
+		dropped   bool
+	}{
+		{"A", rec.RotatedAt.Add(-time.Hour), false}, // rotated again since
+		{"MISSING", rec.RotatedAt, false},
+		{"A", rec.RotatedAt, true},
+	} {
+		if err := s.DropPrevious(ctx, tt.name, tt.rotatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if tt.dropped {
+			rec.Previous = nil
+		}
+		if got, err := s.Get(ctx, "A"); err != nil || !reflect.DeepEqual(got, rec) {
+			t.Errorf("after %+v: got %+v, want %+v (err %v)", tt, got, rec, err)
+		}
+	}
+	if list, err := s.List(ctx); err != nil || len(list) != 1 {
+		t.Errorf("dropping the version of a missing secret left %+v (err %v)", list, err)
 	}
 }
 

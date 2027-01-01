@@ -180,7 +180,7 @@ func TestPolicyChecked(t *testing.T) {
 // happened since.
 func TestSecretsRevision(t *testing.T) {
 	ctx := context.Background()
-	s, _ := newSecrets(t, NewMemStore())
+	s, clock := newSecrets(t, NewMemStore())
 	value := []byte("ghp_TESTONLY0001")
 	seen, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0)
 	if err != nil {
@@ -209,13 +209,25 @@ func TestSecretsRevision(t *testing.T) {
 	if _, _, err := s.Set(ctx, "B", value, githubPolicy(t), 1); !errors.Is(err, ErrConflict) {
 		t.Errorf("rotating a secret that is gone: err = %v, want ErrConflict", err)
 	}
+
+	// The same name again is another secret, and an old page must not change it.
+	if err := s.Delete(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = clock.t.Add(time.Minute)
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("changing the policy of a secret that was created again: err = %v, want ErrConflict", err)
+	}
 }
 
 // Dropping the previous version after 24 h is not a change by someone else, so it
 // must not make the owner's next change fail.
 func TestSecretsChangeADayAfterARotation(t *testing.T) {
 	value := []byte("ghp_TESTONLY0001")
-	for name, change := range map[string]func(*Secrets, int) error{
+	for what, change := range map[string]func(*Secrets, int) error{
 		"rotate": func(s *Secrets, revision int) error {
 			_, _, err := s.Set(context.Background(), "A", value, githubPolicy(t), revision)
 			return err
@@ -225,7 +237,8 @@ func TestSecretsChangeADayAfterARotation(t *testing.T) {
 			return err
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		// A request can use the secret after the owner has loaded the page.
+		for _, used := range []bool{false, true} {
 			testStores(t, func(t *testing.T, store SecretStore) {
 				ctx := context.Background()
 				s, clock := newSecrets(t, store)
@@ -239,18 +252,23 @@ func TestSecretsChangeADayAfterARotation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if used {
+					if rec, err := s.load(ctx, "A"); err != nil || rec.Previous != nil {
+						t.Fatalf("load: previous version %v, err %v", rec.Previous != nil, err)
+					}
+				}
 				if err := change(s, list[0].Revision); err != nil {
-					t.Fatalf("nobody else changed the secret, but: %v", err)
+					t.Fatalf("%s, used %v: nobody else changed the secret, but: %v", what, used, err)
 				}
 				rec, err := store.Get(ctx, "A")
 				if err != nil {
 					t.Fatal(err)
 				}
-				if name == "policy" && rec.Previous != nil {
+				if what == "policy" && rec.Previous != nil {
 					t.Error("the previous version is still stored after 24 h")
 				}
 			})
-		})
+		}
 	}
 }
 

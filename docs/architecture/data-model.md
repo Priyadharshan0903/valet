@@ -135,7 +135,9 @@ the request, and it still gets its audit entry.
   extra read cost does not matter.
 - **Saves are conditional.** Each record has a `revision` that goes up on every
   save, and a save fails if the stored one has moved on. Two changes at the same
-  moment cannot silently undo each other.
+  moment cannot silently undo each other. The revision of a secret starts at the time
+  it was created, in milliseconds, so a new secret never repeats one of a deleted
+  secret with the same name.
 - **One client per key.** A client's ID comes from its public key, so the same
   key cannot be registered twice, and a revoked key cannot come back.
 - **The token signing key is a sealed secret** under the reserved name
@@ -158,5 +160,6 @@ the request, and it still gets its audit entry.
 - **The index doubles the cost of an audit write** and can be a moment behind, so
   a brand new entry may show up in the list a second late.
 - **About seven DynamoDB calls per proxied request.** Cheap and fast enough, but
-  each one can fail, and a failure rejects the request (deny by default). The exceptions
-  come after the request was sent: the result in the audit entry and `last_used_at`.
+  each one can fail, and a failure rejects the request (deny by default). There are two
+  exceptions: `last_used_at`, and the last write of the audit entry, which adds the
+  result. That one comes after the request was sent, denied or put on hold.
