@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +22,7 @@ const defaultURL = "http://127.0.0.1:8787"
 type adminClient struct {
 	base *url.URL
 	http *http.Client
+	sign signer // nil for a Valet on this machine, which needs no login
 }
 
 func (c *cli) url() string {
@@ -34,11 +37,15 @@ func (c *cli) admin() (*adminClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("VALET_URL: %w", err)
 	}
-	return &adminClient{base: base, http: &http.Client{
+	a := &adminClient{base: base, http: &http.Client{
 		Timeout: 30 * time.Second,
 		// A redirect could send a secret value to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}}
+	if !valeturl.IsLoopback(base.Hostname()) {
+		a.sign = sigV4(cmp.Or(c.getenv("VALET_AWS_REGION"), defaultRegion))
+	}
+	return a, nil
 }
 
 // call sends body, if any, and decodes a successful answer into out, if any.
@@ -49,6 +56,11 @@ func (a *adminClient) call(ctx context.Context, method, path string, body []byte
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if a.sign != nil {
+		if err := a.sign(ctx, req, body); err != nil {
+			return err
+		}
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {
@@ -62,6 +74,9 @@ func (a *adminClient) call(ctx context.Context, method, path string, body []byte
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var p problem.Problem
 		if json.Unmarshal(raw, &p) != nil || p.Code == "" {
+			if a.sign != nil && resp.StatusCode == http.StatusForbidden {
+				return errors.New("AWS refused the request: check AWS_PROFILE, VALET_AWS_REGION and that the profile may call execute-api:Invoke")
+			}
 			return fmt.Errorf("unexpected status %d from Valet", resp.StatusCode)
 		}
 		return fmt.Errorf("%s (%s)", p.Detail, p.Code)

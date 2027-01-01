@@ -1,0 +1,66 @@
+{
+  "valet_secrets": {
+    "key": "name",
+    "sort": null,
+    "index": null,
+    "ttl": false,
+    "backup": true,
+    "actions": ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "Scan"]
+  },
+  "valet_clients": {
+    "key": "client_id",
+    "sort": null,
+    "index": null,
+    "ttl": false,
+    "backup": true,
+    "actions": ["GetItem", "PutItem", "UpdateItem", "Scan"]
+  },
+  "valet_admin": {
+    "key": "id",
+    "sort": null,
+    "index": null,
+    "ttl": true,
+    "backup": true,
+    "actions": ["GetItem", "PutItem"]
+  },
+  "valet_jti_denylist": {
+    "key": "jti",
+    "sort": null,
+    "index": null,
+    "ttl": true,
+    "backup": false,
+    "actions": ["GetItem"]
+  },
+  "valet_dpop_replay": {
+    "key": "jti",
+    "sort": null,
+    "index": null,
+    "ttl": true,
+    "backup": false,
+    "actions": ["PutItem"]
+  },
+  "valet_ratelimit": {
+    "key": "client_minute",
+    "sort": null,
+    "index": null,
+    "ttl": true,
+    "backup": false,
+    "actions": ["UpdateItem"]
+  },
+  "valet_approvals": {
+    "key": "approval_id",
+    "sort": null,
+    "index": null,
+    "ttl": true,
+    "backup": false,
+    "actions": ["GetItem", "PutItem", "UpdateItem"]
+  },
+  "valet_audit": {
+    "key": "client_id",
+    "sort": "ts_id",
+    "index": {"name": "by_day", "key": "day", "sort": "ts_id"},
+    "ttl": true,
+    "backup": false,
+    "actions": ["PutItem", "Query"]
+  }
+}

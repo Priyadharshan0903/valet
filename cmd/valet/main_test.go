@@ -41,13 +41,6 @@ func TestLoggerRedactsSecrets(t *testing.T) {
 	}
 }
 
-func TestRunRefusesLambdaMode(t *testing.T) {
-	err := run(context.Background(), config.Config{Env: config.EnvDev, KeyProvider: config.KeyProviderLocal}, discardLogger())
-	if err == nil || !strings.Contains(err.Error(), "lambda mode") {
-		t.Fatalf("err = %v, want it to refuse lambda mode", err)
-	}
-}
-
 // Dev creates the tables itself, and doing it again on a restart is harmless.
 func TestDevCreatesTheTables(t *testing.T) {
 	db := dynamotest.Client(t)

@@ -319,6 +319,11 @@ one is missing or unsafe.
 | `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
 | `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
+## Deploy to AWS
+
+Follow [`infra/README.md`](infra/README.md). Then set `VALET_URL` to
+`https://api.<your domain>`, and `valetctl` signs its calls with your AWS profile.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

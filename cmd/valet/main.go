@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 
+	"github.com/Priyadharshan0903/valet/internal/awslambda"
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo"
 	"github.com/Priyadharshan0903/valet/internal/server"
@@ -59,10 +60,6 @@ func redact(_ []string, a slog.Attr) slog.Attr {
 }
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	if !cfg.Local {
-		return errors.New("lambda mode is not available yet (phase 7): set VALET_LOCAL=1")
-	}
-
 	keys, err := newKeyProvider(ctx, cfg, logger)
 	if err != nil {
 		return err
@@ -72,6 +69,10 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 	srv := server.New(server.Options{Config: cfg, Log: logger, Keys: keys, DB: db})
+	if !cfg.Local {
+		awslambda.Start(srv.Handler(), logger) // does not return
+		return nil
+	}
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {

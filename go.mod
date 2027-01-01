@@ -3,12 +3,14 @@ module github.com/Priyadharshan0903/valet
 go 1.27.4
 
 require (
+	github.com/aws/aws-lambda-go v1.55.1
 	github.com/aws/aws-sdk-go-v2 v1.51.5
 	github.com/aws/aws-sdk-go-v2/config v1.34.6
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.6
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.36
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.6
 	github.com/aws/aws-sdk-go-v2/service/kms v1.66.3
+	github.com/awslabs/aws-lambda-go-api-proxy v0.16.2
 	github.com/go-jose/go-jose/v4 v4.1.9
 	golang.org/x/term v0.49.0
 )

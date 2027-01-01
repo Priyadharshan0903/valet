@@ -1,0 +1,133 @@
+# Deploy Valet to AWS
+
+Terraform for one owner's Valet: KMS key, DynamoDB tables, Lambda, HTTP API on
+`api.<domain>`, alarms and a budget alert. Nothing here runs by itself. CI only
+checks the files, without AWS credentials.
+
+You need an AWS account, a domain whose DNS you can edit, Terraform 1.10 or
+newer, Go and the AWS CLI.
+
+## Cost
+
+The KMS key costs about $1 a month. Everything else is billed per use and stays
+close to zero for one person. A mail warns you when the account's monthly cost
+passes 80% of $15, or is forecast to pass $15.
+
+## First deploy
+
+**1. Sign in with your AWS profile.**
+
+```sh
+export AWS_PROFILE=<your profile>
+aws sts get-caller-identity     # check that this is the right account
+```
+
+**2. Make a private bucket for Terraform's state.** Only once. Pick a name that
+nobody else has.
+
+```sh
+BUCKET=<your state bucket>
+aws s3api create-bucket --bucket $BUCKET --region ap-south-1 \
+  --create-bucket-configuration LocationConstraint=ap-south-1
+aws s3api put-bucket-versioning --bucket $BUCKET \
+  --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket $BUCKET --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+The state holds account IDs and names, but no secret values: `valetctl` stores
+those later, straight into Valet.
+
+**3. Set your domain and mail address.**
+
+```sh
+cd infra
+cp terraform.tfvars.example terraform.tfvars    # then edit it
+terraform init -backend-config=bucket=$BUCKET -backend-config=region=ap-south-1
+```
+
+**4. Get the certificate.** AWS wants proof that the domain is yours.
+
+```sh
+make -C .. build-lambda
+terraform apply -target=aws_acm_certificate.api
+terraform output certificate_record
+```
+
+Add that CNAME record at your DNS provider.
+
+**5. Review the plan, then deploy.** Read it before you say yes. Terraform waits
+in the middle until AWS has seen the DNS record, which can take some minutes.
+
+```sh
+terraform plan -out=plan
+terraform apply plan
+terraform output api_record
+```
+
+Add that second CNAME record too, and click the link in the mail from AWS so the
+alarms can reach you.
+
+## Smoke test
+
+```sh
+export VALET_URL=https://api.<domain>
+curl $VALET_URL/healthz                  # {"status":"ok"}
+curl -i $VALET_URL/cli/admin/secrets     # 403: no AWS identity
+valetctl secret list                     # works, signed with your AWS profile
+valetctl secret set GITHUB_TOKEN --host api.github.com
+valetctl client create laptop --secrets GITHUB_TOKEN
+valetctl run -- sh -c 'curl -s https://api.github.com/user -H "Authorization: Bearer $GITHUB_TOKEN"'
+valetctl audit tail
+```
+
+If `valetctl` gets `AWS refused the request`, the profile lacks
+`execute-api:Invoke`, or Valet runs in another region than `ap-south-1`. In that
+case set `VALET_AWS_REGION`.
+
+## Update
+
+```sh
+make build-lambda
+cd infra && terraform plan -out=plan && terraform apply plan
+```
+
+## Roll back
+
+Build and apply the last good version. The data stays as it is.
+
+```sh
+git switch --detach <last good commit>
+make build-lambda
+cd infra && terraform plan -out=plan && terraform apply plan
+```
+
+If the data itself is wrong, restore `valet_secrets`, `valet_clients` or
+`valet_admin` to a point in the last 35 days with `aws dynamodb
+restore-table-to-point-in-time`. It restores into a new table.
+
+## Tear down
+
+> This deletes every secret for good. Rotate or revoke the real keys at their
+> providers first.
+
+```sh
+terraform apply -var deletion_protection=false
+terraform destroy
+```
+
+AWS keeps the KMS key for 30 more days. Until then you can cancel its deletion.
+The state bucket and the DNS records are yours to delete.
+
+## What protects what
+
+| Part | Protection |
+|---|---|
+| `/cli/admin/*` | The gateway checks your AWS identity (IAM), and Valet checks that it did |
+| `/v1/*` | Valet checks the client's token and DPoP proof |
+| KMS key | Only Valet's role can decrypt, and only with the context `app=valet` |
+| Lambda role | Only the DynamoDB calls listed per table in `tables.json`, and its own log group |
+| Default `execute-api` address | Off, so the custom domain is the only way in |
+| Gateway logs | No headers, query strings or bodies |
+
+`tables.json` holds the keys of every table. A Go test compares it with the code.

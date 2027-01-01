@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars, which git ignores.
+domain      = "example.com" # Valet will be at api.example.com
+alert_email = "you@example.com"
