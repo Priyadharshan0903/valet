@@ -45,11 +45,13 @@ func TestStoreCRUD(t *testing.T) { testStores(t, testCRUD) }
 func testCRUD(t *testing.T, s SecretStore) {
 	ctx := context.Background()
 
-	if _, err := s.Get(ctx, "MISSING"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Get missing: err = %v, want ErrNotFound", err)
-	}
-	if err := s.Delete(ctx, "MISSING"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Delete missing: err = %v, want ErrNotFound", err)
+	for _, name := range []string{"MISSING", ""} {
+		if _, err := s.Get(ctx, name); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("Get %q: err = %v, want ErrNotFound", name, err)
+		}
+		if err := s.Delete(ctx, name); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("Delete %q: err = %v, want ErrNotFound", name, err)
+		}
 	}
 	if err := s.Put(ctx, SecretRecord{}); err == nil {
 		t.Fatal("Put with empty name was accepted")

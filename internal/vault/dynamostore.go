@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -98,6 +99,9 @@ func (s *DynamoStore) Put(ctx context.Context, rec SecretRecord) error {
 }
 
 func (s *DynamoStore) Get(ctx context.Context, name string) (SecretRecord, error) {
+	if name == "" { // DynamoDB refuses an empty key
+		return SecretRecord{}, cmp.Or(ctx.Err(), ErrNotFound)
+	}
 	out, err := s.db.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      &s.table,
 		Key:            secretKey(name),
@@ -145,6 +149,9 @@ func (s *DynamoStore) List(ctx context.Context) ([]SecretMeta, error) {
 }
 
 func (s *DynamoStore) Delete(ctx context.Context, name string) error {
+	if name == "" {
+		return cmp.Or(ctx.Err(), ErrNotFound)
+	}
 	_, err := s.db.DeleteItem(ctx, &dynamodb.DeleteItemInput{
 		TableName:                &s.table,
 		Key:                      secretKey(name),

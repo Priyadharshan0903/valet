@@ -1,0 +1,45 @@
+name: release
+
+# Pushing a tag such as v0.1.0 builds valetctl and publishes it with checksums. The
+# service itself is not deployed from here, see infra/README.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["127.0.0.1:8000:8000"]
+    env:
+      VALET_TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # for the check below, and so that Go sees the tag
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache: false # nothing from another run ends up in a release
+      - name: The tag must be on master
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+      - run: make check
+      - run: make release
+      - name: The build must know its version
+        run: |
+          tar -xzf dist/valetctl_linux_amd64.tar.gz -C "$RUNNER_TEMP" valetctl
+          test "$("$RUNNER_TEMP/valetctl" version)" = "valetctl $GITHUB_REF_NAME"
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/checksums.txt --verify-tag --generate-notes --title "Valet $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

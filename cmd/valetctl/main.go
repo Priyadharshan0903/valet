@@ -39,6 +39,9 @@ Dashboard:
   admin passkey-enroll                  print a code for your first passkey
   admin passkey-reset [--yes]           remove every passkey, if you lost yours
 
+Other:
+  version                               print the version
+
 VALET_URL is the address of Valet (default http://127.0.0.1:8787).
 Run "valetctl secret set -h" to see the flags of a command.
 `
@@ -112,6 +115,8 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 		return c.client(ctx, args[1:])
 	case "secret":
 		return c.secret(ctx, args[1:])
+	case "version", "--version":
+		return c.version()
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(c.stdout, usage)
 		return nil

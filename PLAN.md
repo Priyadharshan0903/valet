@@ -347,8 +347,11 @@ valet/
   web/              # dashboard SPA (Vite + TS)
   infra/            # Terraform
   docs/
+    openapi.yaml        # the API
     threat-model.md
-    openapi.yaml
+    invariants.md       # every rule and the tests that check it
+    development.md      # local setup, settings, tests
+    architecture/
   docker-compose.yml  # DynamoDB Local
   Makefile            # dev, test, lint, fuzz, build-lambda
   PLAN.md             # this file
@@ -380,7 +383,7 @@ Each phase teaches one concept and ends with something that works. Each "Issue" 
 Concept: Go project layout and local dev loop.
 - [x] `go mod init github.com/Priyadharshan0903/valet`, layout from section 8 (packages are added in the phase that needs them)
 - [x] `cmd/valet` serves `GET /healthz` locally (default `127.0.0.1:8787`; 8080 clashes with a local Jenkins)
-- [x] `docker-compose.yml` with DynamoDB Local; `make dev` starts both (image overridable with `DYNAMODB_IMAGE` in `.env` for networks that block Docker Hub; see README)
+- [x] `docker-compose.yml` with DynamoDB Local; `make dev` starts both (image overridable with `DYNAMODB_IMAGE` in `.env` for networks that block Docker Hub; see `docs/development.md`)
 - [x] `KeyProvider` and `SecretStore` interfaces; `LocalKeyProvider` (dev only) and in-memory store
 - [x] GitHub Actions CI: build, `go test ./...`, `go vet`, `staticcheck`, `govulncheck` (`.github/workflows/go.yml`; CI uses the latest Go 1.27 patch so govulncheck sees stdlib fixes. The Go module proxy is blocked on the dev laptop, so staticcheck and govulncheck only run in CI)
 - **Done when:** `make dev` runs, `/healthz` returns 200, CI is green.
@@ -490,9 +493,9 @@ Concept: async approval flow.
 - **Done when:** a risky call pauses, gets approved with a passkey, then succeeds exactly once.
 
 ### Phase 10: Ship it
-- [ ] `docs/openapi.yaml` complete; `docs/threat-model.md` covering section 10
-- [ ] README: what Valet is, the valet-key analogy, quick start with `valetctl run`, architecture diagram, security model and limits
-- [ ] Tag `v0.1.0`
+- [x] `docs/openapi.yaml` complete; `docs/threat-model.md` covering section 10
+- [x] README: what Valet is, the valet-key analogy, quick start with `valetctl run`, architecture diagram, security model and limits
+- [ ] Tag `v0.1.0` (prepared: the owner pushes the tag, `.github/workflows/release.yml` builds the release)
 
 ---
 

@@ -2,7 +2,7 @@
 
 Valet keeps everything in DynamoDB (on-demand). Locally that is DynamoDB Local
 from `docker-compose.yml`. The source of truth is [`PLAN.md`](../../PLAN.md)
-section 4. All tables exist today except `valet_approvals`, which phase 9 adds.
+section 4.
 
 All tables are prefixed `valet_`. Tables marked TTL expire items through the
 `expires_at` attribute (epoch seconds), so nothing needs a cleanup job.
@@ -40,7 +40,9 @@ erDiagram
   APPROVALS {
     string approval_id PK
     string client_id
-    string request_hash "SHA-256"
+    string request_hash "SHA-256 of the whole request"
+    map headers "shown to the owner, emptied once decided"
+    map body "the same"
     string status "pending, approved, denied, used"
     time decided_at
     int expires_at "TTL 15 min"
@@ -74,7 +76,7 @@ erDiagram
     int expires_at "TTL 5 min"
   }
   ADMIN {
-    string id PK "VALET_SIGNING_KEY, or session#hash"
+    string id PK "VALET_SIGNING_KEY, passkeys, or kind#key"
     bytes ciphertext "sealed token signing key"
     int github_id "session: who signed in"
     time seen_at "session: ends after an idle hour"
@@ -89,7 +91,11 @@ erDiagram
 
 `JTI_DENYLIST` and `DPOP_REPLAY` hold token IDs, not client IDs, so they link
 to clients only through the tokens. `ADMIN` holds single records of different
-kinds, told apart by their `id`.
+kinds, told apart by their `id`: the signing key, the owner's passkeys, and one
+record each for a session, a running passkey check and an enrolment code.
+
+`APPROVALS` also has one `open#<client_id>` record per client. It lists what is
+waiting, so the limit of 5 holds when requests arrive at the same time.
 
 ## One proxy request
 

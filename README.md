@@ -1,14 +1,67 @@
 # Valet
 
-A self-hosted credential broker. Agents and apps send requests with
-placeholders like `{{secret:GITHUB_TOKEN}}`. Valet checks who is asking and
-what they want to do, swaps in the real key, forwards the request, and scrubs
-the response. The caller never sees the real key.
+Let agents and scripts use your API keys without ever giving them the keys.
 
-The design and the build plan live in [`PLAN.md`](PLAN.md). The dashboard has
-its own notes in [`web/README.md`](web/README.md).
+When you hand your car to a valet, you give them the valet key. It starts the car,
+but it does not open the glove box, and you can take it back. Valet does the same
+for API keys. An agent such as Claude Code gets a placeholder,
+`{{secret:GITHUB_TOKEN}}`, and uses it like the real thing. Valet checks who is
+asking and what for, swaps in the real key on the way out, and scrubs it from the
+answer.
 
-## Architecture
+- **The key stays in Valet.** It is encrypted with KMS, and no API, command or screen
+  ever shows it again.
+- **It works with tools as they are.** `valetctl run -- <command>` needs no changes to
+  the command.
+- **You set the limits**: which hosts and routes, how often, and which calls wait until
+  you approve them with a passkey.
+- **You see everything** in an audit log, and one click cuts a client off.
+
+Valet is a single Go service for one owner. It runs on your machine, or in your own
+AWS account for about $1 to $3 a month.
+
+## Quick start
+
+You need Go (the version in `go.mod`), `curl` and a GitHub token, best one with few
+rights. This keeps everything in memory on your own machine.
+
+```sh
+git clone https://github.com/Priyadharshan0903/valet
+cd valet
+make run        # Valet on 127.0.0.1:8787, leave it running
+```
+
+In a second terminal, in the same directory:
+
+```sh
+go install ./cmd/valetctl
+export PATH="$PATH:$(go env GOPATH)/bin"
+
+# 1. Store the key. It asks for the value and does not show it.
+valetctl secret set GITHUB_TOKEN --host api.github.com --route "GET /user"
+
+# 2. Make a client. An agent can use only what its client may use.
+valetctl client create laptop --secrets GITHUB_TOKEN
+
+# 3. The command sees a placeholder.
+valetctl run -- sh -c 'echo $GITHUB_TOKEN'
+# {{secret:GITHUB_TOKEN}}
+
+# 4. But its calls work.
+valetctl run -- sh -c 'curl -s https://api.github.com/user -H "Authorization: Bearer $GITHUB_TOKEN"'
+
+# 5. Anything else is refused, and all of it is in the log.
+valetctl run -- sh -c 'curl -s https://api.github.com/user/repos -H "Authorization: Bearer $GITHUB_TOKEN"'
+valetctl audit tail
+```
+
+Now start your agent with `valetctl run -- claude`, or any other command.
+
+When you stop `make run`, everything in it is gone. The client's key file stays, so
+before you create `laptop` again, delete `~/.config/valet/laptop.key`. To keep your
+data between runs, see [`docs/development.md`](docs/development.md).
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -46,132 +99,50 @@ flowchart LR
   lambda -- "real key injected" --> dest
 ```
 
-A caller sends a request with placeholders to `/v1/proxy`. Valet checks the
-caller's identity and the secret's policy, decrypts the real key with KMS,
-forwards the request and scrubs the response. The real key never leaves AWS.
+`valetctl run` starts a small proxy on your machine and points the command at it.
+Requests with a placeholder go to Valet. Valet checks the client and the policy,
+decrypts the real key with KMS, sends the request on and scrubs the answer. All other
+traffic goes straight to where it was going, and nothing reads it.
 
-Inside the Valet service: [`docs/architecture/backend.md`](docs/architecture/backend.md).
-DynamoDB tables: [`docs/architecture/data-model.md`](docs/architecture/data-model.md).
+| Read more | |
+|---|---|
+| [`docs/architecture/backend.md`](docs/architecture/backend.md) | The parts of the service, and what happens to a request |
+| [`docs/architecture/data-model.md`](docs/architecture/data-model.md) | The DynamoDB tables |
+| [`docs/openapi.yaml`](docs/openapi.yaml) | The API |
+| [`PLAN.md`](PLAN.md) | The design and the decisions behind it |
 
-## Local setup
+## Security
 
-Valet runs on your machine as a plain Go HTTP server. DynamoDB Local runs in
-Docker next to it. Nothing talks to real AWS.
+What Valet promises:
 
-### Prerequisites
+- A client never gets a real key, and neither does anyone who asks the API.
+- A key goes only to the hosts you listed, only on the routes you allowed, and never
+  to an internal address.
+- A stolen access token is useless without the client's private key.
+- Revoking a client works on its very next request.
+- A call that needs your approval runs once, and only exactly as you saw it.
 
-- Go (the version in `go.mod`)
-- Docker with Docker Compose v2 (`docker compose`)
-- Node.js and npm, only for the dashboard in `web/`
+What it does not promise:
 
-### Choose your network flow
+- **An agent can still misuse what you allow.** If it may delete repositories, it can
+  be tricked into deleting them. Allow little, and put approvals on what you would
+  regret.
+- **An agent that runs as your user can read what your user can read**, such as the
+  client's key file or an AWS profile that is signed in. It gets no real key that way,
+  but it can act as that client until you revoke it, or change policies with your
+  profile.
+- **Valet trusts the destination.** An allowed API that shows your key to others is
+  beyond its reach.
 
-Valet needs three things from the internet: a Docker image, Go modules and npm
-packages. Pick the flow that matches your network.
+[`docs/threat-model.md`](docs/threat-model.md) has the whole picture, and
+[`docs/invariants.md`](docs/invariants.md) lists every rule with the tests that try to
+break it. To report a problem, see [`SECURITY.md`](SECURITY.md).
 
-| | Public internet | Private registry (Artifactory or similar) |
-|---|---|---|
-| Docker image | Docker Hub, nothing to set | `DYNAMODB_IMAGE` in `.env` |
-| Go modules | `proxy.golang.org`, nothing to set | `GOPROXY` in your Go env |
-| npm packages | `registry.npmjs.org`, nothing to set | `registry` in your user `~/.npmrc` |
-
-#### Public internet
-
-Nothing to configure. Skip to [Run it](#run-it).
-
-#### Private registry (Artifactory or similar)
-
-Use this when Docker Hub, `proxy.golang.org` or `registry.npmjs.org` are
-blocked (they usually answer `403 Forbidden`) and your network offers a
-mirror instead.
-
-**Keep mirror URLs out of the repo.** Every setting below lives in a
-git-ignored file or in your own user config, so commits stay the same for
-everyone and CI keeps using the public registries.
-
-1. **Docker image.** Log in to your Docker mirror, then point Compose at it:
-
-   ```sh
-   docker login <docker-mirror-host>
-   cp .env.example .env
-   ```
-
-   Edit `.env` and set the image to the mirror's copy:
-
-   ```sh
-   DYNAMODB_IMAGE=<docker-mirror-host>/amazon/dynamodb-local:latest
-   ```
-
-   Compose reads `.env` on its own, so `make dev` and `make db-up` pick it up.
-   Check that the image pulls with `docker compose pull dynamodb`.
-
-2. **Go modules.** Set the proxy in your Go env (stored in your home
-   directory, not the repo):
-
-   ```sh
-   go env -w GOPROXY=https://<go-mirror-url>,direct
-   ```
-
-   This also covers `make lint` and `make vuln`, which download pinned tools.
-   Never add a `GOPROXY` line to files in this repo.
-
-3. **npm packages.** Set the registry in your user `~/.npmrc`, never in
-   `web/.npmrc`:
-
-   ```sh
-   npm config set registry https://<npm-mirror-url>/
-   ```
-
-   `web/.npmrc` already keeps registry URLs out of `package-lock.json`, so a
-   lockfile made against a mirror still works in CI.
-
-### Run it
-
-```sh
-make dev
-```
-
-This starts DynamoDB Local on `127.0.0.1:8000`, then runs Valet on
-`127.0.0.1:8787` with dev settings (`VALET_ENV=dev`, `VALET_LOCAL=1`, and
-the dev-only local key provider). Stop Valet with `Ctrl+C`.
-
-Check that both are up:
-
-```sh
-curl http://127.0.0.1:8787/healthz
-# {"status":"ok"}
-
-AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_REGION=ap-south-1 \
-  aws dynamodb list-tables --endpoint-url http://localhost:8000
-# {"TableNames": []}
-```
-
-Any access key and region work against DynamoDB Local. Its data lives in
-memory, so `make db-down` wipes it.
-
-By default each run of Valet makes a new local master key, so nothing stored by
-an earlier run could be decrypted. That is why `make dev` starts with an empty
-database. To keep your data across restarts, set your own key first:
-
-```sh
-export VALET_LOCAL_MASTER_KEY=$(openssl rand -base64 32)
-```
-
-To run the pieces on their own:
-
-```sh
-make db-up     # DynamoDB Local only
-make run       # Valet only, with secrets in memory (no Docker)
-make db-down   # stop DynamoDB Local
-```
+## Use it
 
 ### Store a secret
 
-With `make dev` running in another terminal:
-
 ```sh
-go install ./cmd/valetctl
-
 valetctl secret set GITHUB_TOKEN --host api.github.com   # asks for the value, hidden
 valetctl secret list                                     # never shows a value
 valetctl secret policy GITHUB_TOKEN --route "GET /user"  # limit it to one route
@@ -321,54 +292,19 @@ valetctl admin passkey-enroll   # works once, for 10 minutes
 Add a second passkey from the menu under your name. If you lose them all,
 `valetctl admin passkey-reset` removes them so that you can start again.
 
-### Tests and checks
-
-```sh
-make test      # all tests with the race detector (DynamoDB tests are skipped)
-make test-db   # the same, plus the DynamoDB tests (needs Docker)
-make check     # build, test, lint and vuln
-make test-browser   # the dashboard in a real Chrome (set CHROMEWEBDRIVER to chromedriver's directory)
-make help      # list every target
-```
-
-### Troubleshooting
-
-| Symptom | Cause and fix |
-|---|---|
-| `403 Forbidden` pulling `amazon/dynamodb-local` | Docker Hub is blocked. Follow the private registry flow, step 1. |
-| `not found` pulling from your mirror | That mirror does not proxy Docker Hub. Try another of your network's Docker registries. |
-| `403` from `proxy.golang.org` | Set `GOPROXY`, private registry flow step 2. |
-| `make run` fails with `address already in use` | Valet is already running on `8787`. Stop the other copy, or pick another loopback port: `make run VALET_ADDR=127.0.0.1:8788`. |
-| `VALET_ENV is required` | You ran the binary directly. Use `make run`, which sets the dev variables. |
-
-### Settings
-
-Valet reads its settings from environment variables and refuses to start when
-one is missing or unsafe.
-
-| Variable | Values | Notes |
-|---|---|---|
-| `VALET_ENV` | `dev`, `prod` | Required |
-| `VALET_LOCAL` | `1`, `0` | `1` runs a plain HTTP server |
-| `VALET_ADDR` | `127.0.0.1:8787` | Loopback only |
-| `VALET_PUBLIC_URL` | `https://api.example.com` | The address clients use. Tokens are bound to it. Required in prod |
-| `VALET_STORE` | `memory`, `dynamodb` | Defaults to `memory` in dev and `dynamodb` in prod. `memory` is refused in prod |
-| `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
-| `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
-| `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
-| `VALET_DASHBOARD_URL` | `https://app.example.com` | Turns on the dashboard's API. Must share the domain of `VALET_PUBLIC_URL`. In dev, `http://localhost:5173` |
-| `VALET_GITHUB_CLIENT_ID` | from your OAuth app | Required with the dashboard |
-| `VALET_GITHUB_OWNER_ID` | your numeric GitHub ID | Only this account can sign in |
-| `VALET_GITHUB_CLIENT_SECRET_PARAM` | `/valet/github-client-secret` | Name of the SSM parameter that holds the client secret |
-| `VALET_GITHUB_CLIENT_SECRET` | the secret itself | Dev only, instead of the parameter |
-| `VALET_NTFY_URL_PARAM` | `/valet/ntfy-url` | Optional. Name of the SSM parameter that holds the address for approval alerts |
-| `VALET_NTFY_URL` | `https://ntfy.sh/<topic>` | Dev only, instead of the parameter |
-| `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
-
 ## Deploy to AWS
 
 Follow [`infra/README.md`](infra/README.md). Then set `VALET_URL` to
 `https://api.<your domain>`, and `valetctl` signs its calls with your AWS profile.
+
+Every release has `valetctl` for macOS and Linux, with checksums. Or build it with
+`go install github.com/Priyadharshan0903/valet/cmd/valetctl@latest`.
+
+## Develop
+
+[`docs/development.md`](docs/development.md) covers the local setup, the settings, the
+tests and common problems. The dashboard has its own notes in
+[`web/README.md`](web/README.md).
 
 ## License
 
