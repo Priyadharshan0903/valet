@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -29,7 +31,8 @@ func newHarness(t *testing.T) *harness {
 	}
 	x := &harness{logs: new(bytes.Buffer), seen: new(bytes.Buffer)}
 	log := slog.New(slog.NewJSONHandler(x.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	x.h = New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now)).Handler()
+	x.h = New(log, vault.NewSecrets(keys, vault.NewMemStore(), time.Now),
+		clients.NewRegistry(table.New[clients.Client](nil, clients.Table), time.Now)).Handler()
 	return x
 }
 

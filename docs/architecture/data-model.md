@@ -2,8 +2,9 @@
 
 Valet keeps everything in DynamoDB (on-demand). Locally that is DynamoDB Local
 from `docker-compose.yml`. The source of truth is [`PLAN.md`](../../PLAN.md)
-section 4. Only `valet_secrets` exists so far (`internal/vault/dynamostore.go`).
-The other tables are added in the phase that needs them.
+section 4. `valet_secrets`, `valet_clients`, `valet_jti_denylist`,
+`valet_dpop_replay` and `valet_admin` exist today. The others are added in the
+phase that needs them.
 
 All tables are prefixed `valet_`. Tables marked TTL expire items through the
 `expires_at` attribute (epoch seconds), so nothing needs a cleanup job.
@@ -29,7 +30,8 @@ erDiagram
   CLIENTS {
     string client_id PK
     string name
-    map public_jwk "Ed25519"
+    int revision "optimistic lock"
+    bytes public_key "Ed25519"
     string jkt "JWK thumbprint"
     map scope "secrets, routes, rate_limit_per_min"
     string status "active or disabled"
@@ -72,9 +74,9 @@ erDiagram
     int expires_at "TTL 5 min"
   }
   ADMIN {
-    string github_id "owner only"
-    list webauthn_credentials
-    list sessions "TTL"
+    string id PK "VALET_SIGNING_KEY for now"
+    bytes ciphertext "sealed token signing key"
+    int expires_at "TTL, for sessions in phase 8"
   }
 
   CLIENTS }o--o{ SECRETS : "scope lists"
@@ -84,7 +86,8 @@ erDiagram
 ```
 
 `JTI_DENYLIST` and `DPOP_REPLAY` hold token IDs, not client IDs, so they link
-to clients only through the tokens. `ADMIN`'s key layout is decided in phase 8.
+to clients only through the tokens. `ADMIN` holds single records of different
+kinds, told apart by their `id`.
 
 ## One proxy request
 
@@ -123,6 +126,11 @@ the request, and the audit write still happens.
 - **Saves are conditional.** Each record has a `revision` that goes up on every
   save, and a save fails if the stored one has moved on. Two changes at the same
   moment cannot silently undo each other.
+- **One client per key.** A client's ID comes from its public key, so the same
+  key cannot be registered twice, and a revoked key cannot come back.
+- **The token signing key is a sealed secret** under the reserved name
+  `VALET_SIGNING_KEY`. The first request that needs it creates it with a
+  conditional put, so two instances can never end up with two keys.
 - **`List` never fetches sealed values.** It uses a projection of the display
   fields, so a bug in the list handler has no ciphertext to leak.
 

@@ -36,7 +36,7 @@ func TestFromLookup(t *testing.T) {
 		},
 		{
 			name: "prod defaults to KMS, DynamoDB and loopback address",
-			env:  map[string]string{"VALET_ENV": "prod", "VALET_KMS_KEY_ID": "alias/valet"},
+			env:  map[string]string{"VALET_ENV": "prod", "VALET_KMS_KEY_ID": "alias/valet", "VALET_PUBLIC_URL": "https://api.example.com"},
 			check: func(t *testing.T, c Config) {
 				if c.KeyProvider != KeyProviderKMS || c.KMSKeyID != "alias/valet" {
 					t.Errorf("KeyProvider = %q with key %q, want kms with alias/valet", c.KeyProvider, c.KMSKeyID)
@@ -49,6 +49,25 @@ func TestFromLookup(t *testing.T) {
 				}
 				if c.Local {
 					t.Error("Local = true, want false")
+				}
+			},
+		},
+		{
+			name:    "prod needs a public URL",
+			env:     map[string]string{"VALET_ENV": "prod", "VALET_KMS_KEY_ID": "alias/valet"},
+			wantErr: "VALET_PUBLIC_URL is required",
+		},
+		{
+			name:    "prod needs https in the public URL",
+			env:     map[string]string{"VALET_ENV": "prod", "VALET_KMS_KEY_ID": "alias/valet", "VALET_PUBLIC_URL": "http://127.0.0.1:8787"},
+			wantErr: "must use https",
+		},
+		{
+			name: "dev defaults the public URL to the local address",
+			env:  map[string]string{"VALET_ENV": "dev", "VALET_KEY_PROVIDER": "local", "VALET_ADDR": "127.0.0.1:9000"},
+			check: func(t *testing.T, c Config) {
+				if c.PublicURL.String() != "http://127.0.0.1:9000" {
+					t.Errorf("PublicURL = %s", c.PublicURL)
 				}
 			},
 		},
