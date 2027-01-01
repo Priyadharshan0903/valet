@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -89,6 +90,25 @@ func (d *dynamoBackend) set(ctx context.Context, key, attr string, value types.A
 		return ErrNotFound
 	}
 	return d.wrap("update", err)
+}
+
+func (d *dynamoBackend) add(ctx context.Context, key, attr string, expiresAt int64) (int, error) {
+	out, err := d.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 &d.spec.Name,
+		Key:                       d.key(key),
+		UpdateExpression:          aws.String("ADD #attr :one SET #ttl = :ttl"),
+		ExpressionAttributeNames:  map[string]string{"#attr": attr, "#ttl": dynamo.TTLAttribute},
+		ExpressionAttributeValues: item{":one": number(1), ":ttl": number(int(expiresAt))},
+		ReturnValues:              types.ReturnValueUpdatedNew,
+	})
+	if err != nil {
+		return 0, d.wrap("count in", err)
+	}
+	n, ok := out.Attributes[attr].(*types.AttributeValueMemberN)
+	if !ok {
+		return 0, fmt.Errorf("table: %s returned no %s", d.spec.Name, attr)
+	}
+	return strconv.Atoi(n.Value)
 }
 
 func conditionFailed(err error) bool {

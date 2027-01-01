@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -73,6 +74,9 @@ func (h *helper) sendToValet(w http.ResponseWriter, r *http.Request, req placeho
 	}
 	resp, err := h.broker.Proxy(r.Context(), in)
 	if rejected, ok := errors.AsType[*valet.Error](err); ok {
+		if rejected.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(rejected.RetryAfter.Seconds())))
+		}
 		refuse(w, max(rejected.Status, http.StatusBadRequest), rejected.Code, rejected.Detail) // never looks like a success
 		return
 	}

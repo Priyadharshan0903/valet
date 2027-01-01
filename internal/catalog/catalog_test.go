@@ -15,6 +15,8 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ratelimit"
+	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
 
@@ -24,24 +26,34 @@ func (nobody) Authenticate(*http.Request) (auth.Client, error) {
 	return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "")
 }
 
-type scopeAuth struct{ scope policy.Scope }
-
-func (a scopeAuth) Authenticate(*http.Request) (auth.Client, error) {
-	return auth.Client{ID: "c1", Scope: a.scope}, nil
+func limits() *ratelimit.Limiter {
+	return ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now)
 }
 
-func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
+func emptySecrets(t *testing.T) *vault.Secrets {
+	t.Helper()
 	keys, err := vault.NewEphemeralLocalKeyProvider()
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := vault.NewSecrets(keys, vault.NewMemStore(), time.Now)
+	return vault.NewSecrets(keys, vault.NewMemStore(), time.Now)
+}
+
+type scopeAuth struct{ scope policy.Scope }
+
+func (a scopeAuth) Authenticate(*http.Request) (auth.Client, error) {
+	return auth.Client{ID: "c1", Scope: a.scope, RateLimit: 1}, nil
+}
+
+func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
+	secrets := emptySecrets(t)
 	for name, p := range map[string]vault.Policy{
 		"GITHUB_TOKEN": {AllowedHosts: []string{"api.github.com"}, AllowedRoutes: []string{"GET /user"}},
 		"MAPS_KEY":     {AllowedHosts: []string{"maps.example.com"}, AllowedIn: []string{"query"}},
 		"HIDDEN_KEY":   {AllowedHosts: []string{"api.example.com"}},
 	} {
-		if p, err = p.Checked(); err != nil {
+		p, err := p.Checked()
+		if err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := secrets.Set(context.Background(), name, []byte("TESTONLY-value-0000"), &p); err != nil {
@@ -49,7 +61,7 @@ func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
 		}
 	}
 
-	h := New(scopeAuth{policy.Scope{Secrets: []string{"GITHUB_TOKEN", "MAPS_KEY", "GONE_KEY"}}}, secrets, slog.New(slog.DiscardHandler))
+	h := New(scopeAuth{policy.Scope{Secrets: []string{"GITHUB_TOKEN", "MAPS_KEY", "GONE_KEY"}}}, limits(), secrets, slog.New(slog.DiscardHandler))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/catalog", nil))
 
@@ -75,8 +87,19 @@ func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
 	}
 }
 
+func TestCatalogIsRateLimited(t *testing.T) {
+	h := New(scopeAuth{}, limits(), emptySecrets(t), slog.New(slog.DiscardHandler))
+	for _, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/catalog", nil))
+		if rec.Code != want {
+			t.Errorf("status = %d, want %d", rec.Code, want)
+		}
+	}
+}
+
 func TestCatalogNeedsALogin(t *testing.T) {
-	h := New(nobody{}, nil, slog.New(slog.DiscardHandler))
+	h := New(nobody{}, limits(), nil, slog.New(slog.DiscardHandler))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/catalog", nil))
 	if rec.Code != http.StatusUnauthorized {

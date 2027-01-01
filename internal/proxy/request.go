@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/base64"
 	"net/http"
 	"net/url"
@@ -14,6 +15,8 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
 )
+
+const maxURL = 8 << 10
 
 var methods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}
 
@@ -34,21 +37,39 @@ func (o *outbound) policyRequest() policy.Request {
 	return policy.Request{Method: o.method, Host: o.host, Path: o.path, HeaderNames: names, Uses: o.uses}
 }
 
+// secretNames lists each secret once.
+func (o *outbound) secretNames() []string {
+	names := make([]string, 0, len(o.uses))
+	for _, u := range o.uses {
+		names = append(names, u.Secret)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // parse reads the body of /v1/proxy and refuses anything ambiguous, so that
-// Valet, Go's HTTP client and the destination all see the same request.
+// Valet, Go's HTTP client and the destination all see the same request. With an
+// error it still returns what it found out, for the audit log.
 func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
+	out := &outbound{}
 	var in api.ProxyRequest
 	if err := httpjson.Decode(w, r, maxJSON, &in); err != nil {
-		return nil, err
+		return out, err
 	}
 	invalid := func(detail string) error {
 		return problem.New(http.StatusBadRequest, "invalid_request", detail)
 	}
-
-	if !slices.Contains(methods, in.Method) {
-		return nil, invalid("The method must be one of " + strings.Join(methods, ", ") + ".")
+	if len(in.URL) > maxURL {
+		return out, invalid("The URL must be at most 8 KB.")
 	}
-	out := &outbound{method: in.Method}
+	u, urlErr := url.Parse(in.URL)
+	if urlErr == nil {
+		out.host, out.path = u.Hostname(), cmp.Or(u.EscapedPath(), "/")
+	}
+	if !slices.Contains(methods, in.Method) {
+		return out, invalid("The method must be one of " + strings.Join(methods, ", ") + ".")
+	}
+	out.method = in.Method
 
 	var err error
 	switch in.BodyEncoding {
@@ -56,40 +77,31 @@ func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
 		out.Body = []byte(in.Body)
 	case api.EncodingBase64:
 		if out.Body, err = base64.StdEncoding.DecodeString(in.Body); err != nil {
-			return nil, invalid("The body is not valid base64.")
+			return out, invalid("The body is not valid base64.")
 		}
 	default:
-		return nil, invalid("body_encoding must be utf8 or base64.")
+		return out, invalid("body_encoding must be utf8 or base64.")
 	}
 	if len(out.Body) > MaxRequestBody {
-		return nil, problem.New(http.StatusRequestEntityTooLarge, "request_too_large", "The request body must be at most 1 MB.")
+		return out, problem.New(http.StatusRequestEntityTooLarge, "request_too_large", "The request body must be at most 1 MB.")
 	}
 
 	// Placeholders come first: one in the host or in a header name also makes the
 	// request malformed, and it deserves the clearer error.
 	out.URL, out.Headers = in.URL, in.Headers
 	if out.uses, err = placeholder.Find(out.Request); err != nil {
-		return nil, problem.New(http.StatusForbidden, "placeholder_location_denied", capitalise(err.Error())+".")
+		return out, problem.New(http.StatusForbidden, "placeholder_location_denied", capitalise(err.Error())+".")
 	}
 	if out.Headers, err = parseHeaders(in.Headers); err != nil {
-		return nil, err
+		return out, err
 	}
-	u, err := url.Parse(in.URL)
-	if err != nil || u.Host == "" || u.Opaque != "" {
-		return nil, invalid("The URL must be absolute, such as https://api.github.com/user.")
+	if urlErr != nil || u.Host == "" || u.Opaque != "" {
+		return out, invalid("The URL must be absolute, such as https://api.github.com/user.")
 	}
 	if u.User != nil {
-		return nil, invalid("The URL must not hold a user name or password.")
+		return out, invalid("The URL must not hold a user name or password.")
 	}
-	if err := ssrf.CheckURL(u); err != nil {
-		return nil, err
-	}
-	out.host = u.Hostname()
-	out.path = u.EscapedPath()
-	if out.path == "" {
-		out.path = "/"
-	}
-	return out, nil
+	return out, ssrf.CheckURL(u)
 }
 
 // parseHeaders drops the headers that Valet sets itself and refuses malformed

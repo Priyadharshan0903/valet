@@ -9,14 +9,17 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/api"
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/auth"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ratelimit"
 	"github.com/Priyadharshan0903/valet/internal/ssrf"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
@@ -38,55 +41,88 @@ const (
 // Handler runs the pipeline. The order is fixed (PLAN.md section 3) and any
 // failure stops the request:
 //
-//	identity, parse, policy, decrypt, inject, forward, redact
+//	identity, rate limit, parse, policy, audit, decrypt, inject, forward, redact
 type Handler struct {
-	auth      auth.Authenticator
-	secrets   *vault.Opener
+	Config
 	transport http.RoundTripper
-	log       *slog.Logger
 	timeout   time.Duration
 }
 
-// New builds a Handler. It takes the guarded transport by its own type, so no
-// other way out can be plugged in by mistake. The handler calls it directly, not
-// through an http.Client, so redirects are never followed (F4).
-func New(a auth.Authenticator, secrets *vault.Opener, transport *ssrf.Transport, log *slog.Logger) *Handler {
-	return &Handler{auth: a, secrets: secrets, transport: transport, log: log, timeout: totalTimeout}
+// Config lists what a Handler needs. All fields are required.
+type Config struct {
+	Auth    auth.Authenticator
+	Limits  *ratelimit.Limiter
+	Secrets *vault.Opener
+	Audit   *audit.Log
+	Log     *slog.Logger
+
+	// Transport has its own type, so no other way out can be plugged in by
+	// mistake. The handler calls it directly, not through an http.Client, so
+	// redirects are never followed (F4).
+	Transport *ssrf.Transport
+}
+
+func New(c Config) *Handler {
+	return &Handler{Config: c, transport: c.Transport, timeout: totalTimeout}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	id := rand.Text()
 	w.Header().Set("Valet-Request-Id", id)
-	log := h.log.With("request_id", id)
+	log := h.Log.With("request_id", id)
 
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
 
-	resp, err := h.run(ctx, log, w, r)
+	client, err := h.Auth.Authenticate(r)
 	if err != nil {
+		// Strangers go to the log only, so they cannot fill the table.
+		log.Info("proxy request", "client_id", "", "decision", audit.Denied(problem.From(err).Code),
+			"latency_ms", time.Since(start).Milliseconds(), "source_ip", sourceIP(r))
 		problem.WriteError(w, log, err)
+		return
+	}
+	c := &call{
+		log:    log.With("client_id", client.ID),
+		client: client,
+		entry:  audit.Entry{ID: id, Time: start, ClientID: client.ID, ClientName: client.Name, SourceIP: sourceIP(r)},
+	}
+	resp, err := h.run(ctx, c, w, r)
+	h.record(ctx, c, start, resp, err)
+	if err != nil {
+		problem.WriteError(w, c.log, err)
 		return
 	}
 	resp.RequestID = id
 	if err := httpjson.Write(w, http.StatusOK, resp); err != nil {
-		problem.WriteError(w, log, err)
+		problem.WriteError(w, c.log, err)
 	}
 }
 
-func (h *Handler) run(ctx context.Context, log *slog.Logger, w http.ResponseWriter, r *http.Request) (*api.ProxyResponse, error) {
-	client, err := h.auth.Authenticate(r)
-	if err != nil {
+// call is one request of a verified client.
+type call struct {
+	log    *slog.Logger
+	client auth.Client
+	entry  audit.Entry
+	sent   bool // the destination may have been contacted
+}
+
+func (h *Handler) run(ctx context.Context, c *call, w http.ResponseWriter, r *http.Request) (*api.ProxyResponse, error) {
+	if err := h.Limits.Allow(ctx, c.client.ID, c.client.RateLimit); err != nil {
 		return nil, err
 	}
 	out, err := parse(w, r)
+	c.entry.Method, c.entry.Host, c.entry.SecretNames = out.method, out.host, out.secretNames()
+	c.entry.Path = newRedactor(nil).string(out.path) // in case someone put a real key there
 	if err != nil {
 		return nil, err
 	}
-	records, err := h.load(ctx, client, out.uses)
+	records, err := h.load(ctx, c.client, out.uses)
 	if err != nil {
 		return nil, err
 	}
-	decision, err := policy.Check(client.Scope, func(name string) (vault.Policy, bool) {
+	decision, err := policy.Check(c.client.Scope, func(name string) (vault.Policy, bool) {
 		rec, ok := records[name]
 		return rec.Policy, ok
 	}, out.policyRequest())
@@ -99,14 +135,57 @@ func (h *Handler) run(ctx context.Context, log *slog.Logger, w http.ResponseWrit
 			"This route needs the owner's approval, which Valet cannot ask for yet.")
 	}
 
+	// Without a record there is no request (L1).
+	c.entry.Decision = audit.Allowed
+	if err := h.Audit.Write(ctx, c.entry); err != nil {
+		return nil, err
+	}
+
 	// Nothing is decrypted before this line.
 	filled, scrub, err := h.inject(ctx, out, records)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := h.forward(ctx, log, out.method, filled, scrub)
-	h.markUsed(ctx, log, records)
+	c.sent = true
+	resp, err := h.forward(ctx, c.log, out.method, filled, scrub)
+	h.markUsed(ctx, c.log, records)
 	return resp, err
+}
+
+// record writes the final audit entry. For an allowed request it replaces the
+// one that was written before forwarding.
+func (h *Handler) record(ctx context.Context, c *call, start time.Time, resp *api.ProxyResponse, err error) {
+	c.entry.LatencyMS = max(time.Since(start).Milliseconds(), 1) // 0 means it is still running
+	if err != nil {
+		// The network guard can still say no after the request was let through. Any
+		// other error after that point means the destination failed.
+		if p := problem.From(err); !c.sent || p.Status == http.StatusForbidden {
+			c.entry.Decision = audit.Denied(p.Code)
+		}
+	} else {
+		c.entry.UpstreamStatus = resp.Status
+	}
+	c.log.Info("proxy request", "decision", c.entry.Decision, "latency_ms", c.entry.LatencyMS, "source_ip", c.entry.SourceIP)
+
+	// The caller may have hung up, but the entry still counts.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := h.Audit.Write(ctx, c.entry); err != nil {
+		c.log.Error("could not write the audit entry", "error", err)
+	}
+}
+
+// sourceIP is the address of the caller. Locally it comes from the connection,
+// and on Lambda from API Gateway, which the adapter puts in the same field.
+// X-Forwarded-For is never used, because the caller can write anything there.
+func sourceIP(r *http.Request) string {
+	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		return ap.Addr().Unmap().String()
+	}
+	if addr, err := netip.ParseAddr(r.RemoteAddr); err == nil {
+		return addr.Unmap().String()
+	}
+	return ""
 }
 
 // load reads the sealed records that the client's scope allows. Names outside
@@ -117,7 +196,7 @@ func (h *Handler) load(ctx context.Context, c auth.Client, uses []placeholder.Us
 		if _, done := records[u.Secret]; done || !c.Scope.Allows(u.Secret) {
 			continue
 		}
-		rec, err := h.secrets.Load(ctx, u.Secret)
+		rec, err := h.Secrets.Load(ctx, u.Secret)
 		if errors.Is(err, vault.ErrNotFound) {
 			continue // policy.Check answers this like a secret outside the scope
 		}
@@ -143,7 +222,7 @@ func (h *Handler) inject(ctx context.Context, out *outbound, records map[string]
 		if _, done := values[u.Secret]; done {
 			continue
 		}
-		v, err := h.secrets.Value(ctx, records[u.Secret])
+		v, err := h.Secrets.Value(ctx, records[u.Secret])
 		if err != nil {
 			return placeholder.Request{}, nil, err
 		}
@@ -165,7 +244,7 @@ func (h *Handler) markUsed(ctx context.Context, log *slog.Logger, records map[st
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	for _, rec := range records {
-		if err := h.secrets.Used(ctx, rec); err != nil {
+		if err := h.Secrets.Used(ctx, rec); err != nil {
 			log.Warn("could not update last_used_at", "name", rec.Name, "error", err)
 		}
 	}

@@ -1,5 +1,5 @@
-// Package admin holds the owner's API: secrets and clients for now, approvals and
-// audit later. The same handlers serve valetctl under /cli/admin and, from
+// Package admin holds the owner's API: secrets, clients and the audit log for now,
+// approvals later. The same handlers serve valetctl under /cli/admin and, from
 // phase 8, the dashboard under /admin. The caller of Handler must put the right
 // login check in front of it.
 package admin
@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/Priyadharshan0903/valet/internal/audit"
 	"github.com/Priyadharshan0903/valet/internal/clients"
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	"github.com/Priyadharshan0903/valet/internal/valeturl"
@@ -19,10 +20,11 @@ type API struct {
 	log     *slog.Logger
 	secrets *vault.Secrets
 	clients *clients.Registry
+	audit   *audit.Log
 }
 
-func New(log *slog.Logger, secrets *vault.Secrets, clients *clients.Registry) *API {
-	return &API{log: log, secrets: secrets, clients: clients}
+func New(log *slog.Logger, secrets *vault.Secrets, clients *clients.Registry, audit *audit.Log) *API {
+	return &API{log: log, secrets: secrets, clients: clients, audit: audit}
 }
 
 // Handler serves paths such as /secrets. Mount it with http.StripPrefix.
@@ -36,6 +38,8 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("POST /clients", a.handle(a.createClient))
 	mux.Handle("PATCH /clients/{id}/scope", a.handle(a.setClientScope))
 	mux.Handle("POST /clients/{id}/revoke", a.handle(a.revokeClient))
+	mux.Handle("GET /audit", a.handle(a.listAudit))
+	mux.Handle("GET /audit/summary", a.handle(a.auditSummary))
 	mux.Handle("/", a.handle(func(http.ResponseWriter, *http.Request) error {
 		return problem.New(http.StatusNotFound, "not_found", "There is no such admin endpoint.")
 	}))

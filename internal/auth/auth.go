@@ -10,9 +10,10 @@ import (
 
 // Client is a verified caller.
 type Client struct {
-	ID    string
-	Name  string
-	Scope policy.Scope
+	ID        string
+	Name      string
+	Scope     policy.Scope
+	RateLimit int // requests per minute
 }
 
 // Authenticator verifies the caller of r. Its error is safe to show. Identity

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -32,9 +33,10 @@ type (
 // Error is a refusal by Valet. Code is stable, for example
 // "secret_not_permitted".
 type Error struct {
-	Status int
-	Code   string
-	Detail string
+	Status     int
+	Code       string
+	Detail     string
+	RetryAfter time.Duration // set with "rate_limited"
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("valet: %s (%s)", e.Detail, e.Code) }
@@ -163,7 +165,8 @@ func (c *Client) send(ctx context.Context, method, path, token string, body []by
 		if json.Unmarshal(raw, &p) != nil || p.Code == "" {
 			return fmt.Errorf("valet: unexpected status %d", resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: p.Code, Detail: p.Detail}
+		wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return &Error{Status: resp.StatusCode, Code: p.Code, Detail: p.Detail, RetryAfter: time.Duration(wait) * time.Second}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("valet: unexpected answer: %w", err)
