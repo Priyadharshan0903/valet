@@ -90,6 +90,10 @@ else.
 
 - Programs that ignore the proxy or certificate settings do not go through Valet. They
   fail, because a placeholder is not a key. They do not leak anything.
+- Programs of the same user can read each other's environment. So if a real key is
+  still exported in your shell, a command under `valetctl run` can find it there, even
+  though it only gets the placeholder. `valetctl run` warns about keys with the name
+  of a secret. It cannot know about a copy under another name.
 - The helper's password is in the environment of the command, so any program of the
   same user can read it and use the helper while it runs.
 - Go strings and the garbage collector mean that parts of a key can stay in the

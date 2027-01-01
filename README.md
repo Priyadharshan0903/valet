@@ -194,6 +194,9 @@ An error from Valet reaches the command as a normal HTTP error with a
 
 **Known limits**
 
+- A real key that is still exported in your shell is not passed on, but the command
+  can read it from the process that started it. `valetctl run` warns you: `unset` it
+  first, and take it out of files such as `~/.zshrc`.
 - Tools that ignore `HTTPS_PROXY` or the certificate variables do not work. Go
   programs on macOS, such as `gh`, may use the system keychain instead of
   `SSL_CERT_FILE`.
