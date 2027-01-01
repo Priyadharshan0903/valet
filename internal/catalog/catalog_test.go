@@ -27,7 +27,8 @@ func (nobody) Authenticate(*http.Request) (auth.Client, error) {
 }
 
 func limits() *ratelimit.Limiter {
-	return ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now)
+	now := time.Now() // stands still, so that no new minute begins during a test
+	return ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), func() time.Time { return now })
 }
 
 func emptySecrets(t *testing.T) *vault.Secrets {

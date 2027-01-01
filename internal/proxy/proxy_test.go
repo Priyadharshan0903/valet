@@ -64,9 +64,10 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	t.Cleanup(srv.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	f.audit = audit.New(nil, audit.Table, time.Now)
+	now := time.Now() // stands still, so that no new minute begins during a test
 	f.h = New(Config{
 		Auth: login{}, Secrets: vault.NewOpener(f.secrets), Audit: f.audit, Log: log, Transport: ssrftest.Transport(srv, log),
-		Limits: ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now),
+		Limits: ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), func() time.Time { return now }),
 	})
 
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
