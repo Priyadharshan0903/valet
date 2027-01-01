@@ -146,7 +146,8 @@ func (s *Store) Create(ctx context.Context, a Approval) (Approval, error) {
 	if err := s.approvals.Put(ctx, a); err != nil {
 		// Nobody can decide it, so it must not take up a place. The client may have
 		// gone away, so this does not stop with its request.
-		ctx := context.WithoutCancel(ctx)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
 		if s.approvals.Delete(ctx, a.ID) == nil {
 			s.release(ctx, a)
 		}
