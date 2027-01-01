@@ -40,7 +40,7 @@ erDiagram
   APPROVALS {
     string approval_id PK
     string client_id
-    string request_hash "SHA-256 of the whole request"
+    string request_hash "SHA-256 of the request with placeholders"
     map headers "shown to the owner, emptied once decided"
     map body "the same"
     string status "pending, approved, denied, used"

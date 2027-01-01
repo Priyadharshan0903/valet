@@ -436,7 +436,8 @@ paths:
       tags: [owner]
       summary: Replace what a client may use
       description: |
-        A wider scope needs a passkey check, a narrower one does not. An empty list of
+        A wider scope needs a passkey check, a narrower one does not. A new route
+        counts as wider, even if a `*` in an old one covered it. An empty list of
         routes means every route, so clearing the list counts as wider.
       security:
         - session: []

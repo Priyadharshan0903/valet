@@ -249,10 +249,10 @@ sequenceDiagram
   token. Reads change nothing, so they need neither.
 - **Every other change also needs a passkey** used in the last 5 minutes in this
   session. Without it the answer is `passkey_required`, before the handler runs. The
-  one change that does not is revoking a client, because in an emergency nothing should
-  slow that down.
-- **The first passkey** needs a code from `valetctl passkey enroll`, which works once
-  and for 10 minutes. So someone who takes over the GitHub account cannot add their
+  changes that do not are revoking a client, because in an emergency nothing should
+  slow that down, and taking away something that a client may use.
+- **The first passkey** needs a code from `valetctl admin passkey-enroll`, which works
+  once and for 10 minutes. So someone who takes over the GitHub account cannot add their
   own passkey.
 
 The same handlers serve `/admin` and `/cli/admin`. Only the check in front of them
@@ -283,13 +283,16 @@ sequenceDiagram
   V-->>C: the answer
 ```
 
-- **The hash covers everything that reaches the destination**: client, method, URL,
-  headers, body and secret names. Change one byte and the approval does not fit.
+- **The hash covers the whole request as the client wrote it**, with placeholders:
+  client, method, URL, headers, body and secret names. Change one byte and the approval
+  does not fit. If you rotate a secret before the request comes again, it gets the new
+  value.
 - **It works once.** Of two copies sent at the same time, one changes the status to
   `used` and the other is refused.
 - **The policy is checked again** on the second request, so an approval cannot outlive
   a route that the owner has closed since.
-- **What the owner sees** has placeholders, never a key. A body that is long or not
+- **What the owner sees** has placeholders in place of Valet's keys. If a client wrote a
+  key of its own into the request, only the known formats are masked. A body that is long or not
   text is shown as cut, with its size.
 
 ## Secret storage

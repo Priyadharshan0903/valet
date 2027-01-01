@@ -101,8 +101,9 @@ flowchart LR
 
 `valetctl run` starts a small proxy on your machine and points the command at it.
 Requests with a placeholder go to Valet. Valet checks the client and the policy,
-decrypts the real key with KMS, sends the request on and scrubs the answer. All other
-traffic goes straight to where it was going, and nothing reads it.
+decrypts the real key with KMS, sends the request on and scrubs the answer. Every other
+request goes straight to where it was going. If its host is in none of your policies,
+it stays encrypted and the helper cannot read it.
 
 | Read more | |
 |---|---|
