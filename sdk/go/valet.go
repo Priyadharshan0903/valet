@@ -123,18 +123,19 @@ func (c *Client) waitForApproval(ctx context.Context, id string) error {
 	refused := func(code, detail string) error {
 		return &Error{Status: http.StatusForbidden, Code: code, Detail: detail + " (approval " + id + ").", ApprovalID: id}
 	}
-	timeout := time.NewTimer(c.ApprovalWait)
-	defer timeout.Stop()
+	wait, cancel := context.WithTimeout(ctx, c.ApprovalWait)
+	defer cancel()
 	for delay := firstPoll; ; delay = min(delay*3/2, maxPoll) {
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timeout.C:
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return refused("approval_timeout", fmt.Sprintf("The owner did not approve the request within %s", c.ApprovalWait))
 		case <-time.After(delay):
 		}
 		var out api.ApprovalStatus
-		err := c.call(ctx, http.MethodGet, "/v1/approvals/"+url.PathEscape(id), "", nil, &out)
+		err := c.call(wait, http.MethodGet, "/v1/approvals/"+url.PathEscape(id), "", nil, &out)
 		if e, ok := errors.AsType[*Error](err); ok {
 			if e.Code == "rate_limited" {
 				continue

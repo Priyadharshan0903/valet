@@ -69,6 +69,32 @@ func TestProxyStopsWaiting(t *testing.T) {
 	}
 }
 
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// An approval that arrives after the wait is over must not send the request.
+func TestProxyStopsWaitingDuringASlowCheck(t *testing.T) {
+	srv, c, calls := startRisky(t)
+	c.ApprovalWait = firstPoll + 200*time.Millisecond
+	c.http.Transport = roundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			srv.Decide(t, true)
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	_, err := c.Proxy(context.Background(), risky)
+	wantError(t, err, "approval_timeout")
+	if calls.Load() != 0 {
+		t.Error("the request was sent after the wait was over")
+	}
+}
+
 func TestRevokedWhileWaiting(t *testing.T) {
 	srv, c, calls := startRisky(t)
 	c.OnApproval = func(string, ProxyRequest) {
