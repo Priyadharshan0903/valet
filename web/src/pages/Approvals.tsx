@@ -12,12 +12,16 @@ const TONE: Record<ApprovalStatus, Tone> = {
   pending: "warn", approved: "ok", used: "neutral", denied: "bad", expired: "neutral",
 };
 
+/** Valet writes this in place of anything that looks like a key. */
+const REDACTED = "[REDACTED:VALET]";
+
 /** Headers and the start of the body. It is all text, so nothing in it can act on the page. */
 function Details({ of: a }: { of: Approval }) {
   return (
     <>
+      {(a.path + a.query).includes(REDACTED) && <div className={s.cut} role="note">A part of this address is hidden. Deny the request if you did not expect that.</div>}
       <pre className={s.body}>{a.headers}</pre>
-      {a.headers_cut && <div className={s.cut} role="note">These are not all headers. Deny the request if you did not expect that.</div>}
+      {a.headers_cut && <div className={s.cut} role="note">Some of the headers are cut or hidden. Deny the request if you did not expect that.</div>}
       {a.body_size === 0 ? <div className={T.hint}>No body</div> : <Body of={a} />}
     </>
   );
@@ -27,7 +31,7 @@ function Body({ of: a }: { of: Approval }) {
   return (
     <>
       <pre className={s.body}>{a.body}</pre>
-      {a.body_cut && <div className={s.cut} role="note">This is only a part. The whole body has {a.body_size.toLocaleString()} bytes.</div>}
+      {a.body_cut && <div className={s.cut} role="note">A part of the body is cut or hidden. The whole body has {a.body_size.toLocaleString()} bytes. Deny the request if you did not expect that.</div>}
     </>
   );
 }

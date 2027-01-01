@@ -833,10 +833,10 @@ components:
         path: {type: string}
         query: {type: string}
         headers: {type: string, description: "One `Name: value` per line. Empty once decided."}
-        headers_cut: {type: boolean}
+        headers_cut: {type: boolean, description: Something is cut or masked.}
         body: {type: string, description: The first 2 KB. Empty once decided.}
         body_size: {type: integer, description: Size of the whole body in bytes}
-        body_cut: {type: boolean}
+        body_cut: {type: boolean, description: Something is cut or masked.}
         status: {enum: [pending, approved, denied, used, expired]}
         created_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}

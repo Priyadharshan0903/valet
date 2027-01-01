@@ -75,7 +75,7 @@ only on the API that it belongs to.
 has them, put an approval on the `POST` route.
 
 **What you approve without reading.** The page shows the method, address, headers and
-the first 2 KB of the body, and says when something is cut. It cannot tell you whether
+the first 2 KB of the body, and says when something is cut or hidden. It cannot tell you whether
 the request is a good idea.
 
 **A stolen AWS admin account.** Whoever controls the account can read everything that

@@ -124,6 +124,47 @@ func TestApprovedRequestRunsOnce(t *testing.T) {
 	}
 }
 
+// A client can write something that looks like the start of a key. It must not hide
+// the rest of the request from the owner without a word.
+func TestOwnerIsToldWhatIsHidden(t *testing.T) {
+	const fake = "-----BEGIN PRIVATE KEY-----"
+	f, store := withApprovals(t, hello)
+	c := risky()
+	c.URL = "https://example.com/repos/app?note=" + fake + "&force=1"
+	c.Headers = map[string]string{"Authorization": "Bearer {{secret:GITHUB_TOKEN}}", "A-Note": fake, "X-Account": "someone-else"}
+	c.Body = `{"note":"` + fake + `","permission":"admin"}`
+	f.ask(c)
+	all, err := store.List(context.Background())
+	if err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+	a := all[0]
+	if !a.Body.Cut || a.Body.Size != len(c.Body) {
+		t.Errorf("the body hides a part and does not say so: %+v", a.Body)
+	}
+	if !a.Headers.Cut || !strings.Contains(a.Headers.Text, "X-Account: someone-else") {
+		t.Errorf("one header hides another: %+v", a.Headers)
+	}
+	if a.Query != "note="+Redacted+"&force=1" {
+		t.Errorf("one parameter hides another: %q", a.Query)
+	}
+}
+
+func TestPathThatTheOwnerSees(t *testing.T) {
+	mask := newRedactor(nil).string
+	for path, want := range map[string]string{
+		"/repos/app":               "/repos/app",
+		"/repos/a%E2%80%AEb%3Fc=1": "/repos/a%E2%80%AEb%3Fc=1", // as it is sent: neither turned around nor a query
+		"/a%E2%80%AEb%3Fc/ghp_TESTONLY1111111111111111/d":     "/a%E2%80%AEb%3Fc/" + Redacted + "/d",
+		"/x%E2%80%AEghp_TESTONLY11111111%31111111%3Fa/d":      "/" + Redacted + "/d",
+		"/-----BEGIN%20PRIVATE%20KEY-----/repos/someone-else": "/" + Redacted + "/repos/someone-else",
+	} {
+		if got := approval.PreviewPath(path, Redacted, mask); got != want {
+			t.Errorf("%s: the owner sees %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestAnyChangeAfterApprovalIsRefused(t *testing.T) {
 	f, store := withApprovals(t, hello)
 	id := f.ask(risky())

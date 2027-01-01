@@ -66,7 +66,7 @@ type Approval struct {
 type Preview struct {
 	Text string `dynamodbav:"text"`
 	Size int    `dynamodbav:"size"` // of the whole text, in bytes
-	Cut  bool   `dynamodbav:"cut"`  // Text does not show everything
+	Cut  bool   `dynamodbav:"cut"`  // Text does not show everything: it is too long, or a part is masked
 }
 
 // Open lists what one client is waiting for. It lives in the same table, so that

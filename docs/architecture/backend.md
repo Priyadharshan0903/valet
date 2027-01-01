@@ -292,8 +292,9 @@ sequenceDiagram
 - **The policy is checked again** on the second request, so an approval cannot outlive
   a route that the owner has closed since.
 - **What the owner sees** has placeholders in place of Valet's keys. If a client wrote a
-  key of its own into the request, only the known formats are masked. A body that is long or not
-  text is shown as cut, with its size.
+  key of its own into the request, only the known formats are masked. Headers and a body that are
+  long, not text or partly masked are marked as cut, because a client could use a fake
+  key to hide something.
 
 ## Secret storage
 
