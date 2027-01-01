@@ -139,6 +139,7 @@ Until step 3 the site shows made-up data and talks to nothing.
 ## Update
 
 ```sh
+# in the root of the repository
 make build-lambda
 cd infra && terraform plan -out=plan && terraform apply plan
 ```
@@ -148,14 +149,40 @@ cd infra && terraform plan -out=plan && terraform apply plan
 Build and apply the last good version. The data stays as it is.
 
 ```sh
+# in the root of the repository
 git switch --detach <last good commit>
 make build-lambda
 cd infra && terraform plan -out=plan && terraform apply plan
 ```
 
-If the data itself is wrong, restore `valet_secrets`, `valet_clients` or
-`valet_admin` to a point in the last 35 days with `aws dynamodb
-restore-table-to-point-in-time`. It restores into a new table.
+### Bring back data
+
+`valet_secrets`, `valet_clients` and `valet_admin` can go back to any second of the
+last 35 days. AWS restores into a new table, and Valet keeps using the old one, so
+copy the good records over:
+
+```sh
+# 1. Stop Valet, so that nothing changes while you work.
+aws lambda put-function-concurrency --function-name valet --reserved-concurrent-executions 0
+
+# 2. Restore next to the real table. This can take a while.
+aws dynamodb restore-table-to-point-in-time --source-table-name valet_secrets \
+  --target-table-name valet_secrets_restored --restore-date-time 2027-01-31T10:00:00Z
+aws dynamodb wait table-exists --table-name valet_secrets_restored
+
+# 3. For each record that is wrong, look at the old one and copy it back.
+aws dynamodb get-item --table-name valet_secrets_restored \
+  --key '{"name": {"S": "GITHUB_TOKEN"}}' --query Item > item.json
+aws dynamodb put-item --table-name valet_secrets --item file://item.json
+
+# 4. Start Valet again, check it, and delete the copy.
+aws lambda delete-function-concurrency --function-name valet
+aws dynamodb delete-table --table-name valet_secrets_restored
+```
+
+The key of `valet_clients` is `client_id`, and the one of `valet_admin` is `id`. A
+client that you bring back can be active again although you revoked it later, so look
+at `valetctl client list` afterwards. Secret values in `item.json` are encrypted.
 
 ## Tear down
 
