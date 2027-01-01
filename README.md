@@ -283,8 +283,8 @@ npm run dev    # http://localhost:5173, mock API by default
 To sign in with GitHub and see a real Valet, follow
 [`web/README.md`](web/README.md).
 
-You can look at everything and revoke a client with just your login. Every other
-change needs a passkey check from the last 5 minutes. For your first passkey, get
+With just your login you can look at everything, revoke a client and take away some
+of what it may use. Every other change needs a passkey check from the last 5 minutes. For your first passkey, get
 a code and paste it when the dashboard asks for it:
 
 ```sh
