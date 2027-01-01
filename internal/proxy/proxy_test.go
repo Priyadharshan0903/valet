@@ -309,6 +309,17 @@ func TestOddResponseHeaders(t *testing.T) {
 	}
 }
 
+// Replacing the bytes that JSON cannot carry must not complete a key.
+func TestRepairedHeaderHasNoKey(t *testing.T) {
+	const key = "TESTONLY-value-\uFFFD-tail"
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("X-Echo", "TESTONLY-value-\xe9-tail") })
+	f.set("OPEN_KEY", key, vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"body"}})
+	out := f.ok(request{Method: "POST", URL: "https://example.com/x", Body: "{{secret:OPEN_KEY}}"})
+	if got := out.Headers["X-Echo"]; len(got) != 1 || got[0] != Redacted {
+		t.Errorf("X-Echo = %q", got)
+	}
+}
+
 func TestManyPlaceholdersAreRefused(t *testing.T) {
 	f := newFixture(t, hello)
 	f.set("BIG", strings.Repeat("a", vault.MaxValueSize), vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"body"}})

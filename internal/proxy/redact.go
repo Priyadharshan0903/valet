@@ -87,18 +87,24 @@ func base64Core(enc *base64.Encoding, v []byte, shift int) string {
 // maxEscape is the longest escape: a JSON character that takes two of them.
 const maxEscape = 12
 
+// maxReadings is how many readings per byte a long text may have on average.
+const maxReadings = 8
+
 // replaceEscaped replaces form where some of its characters are escaped. An
 // encoder may escape any character, in upper or lower case, so listing the usual
 // ways to escape a value would miss some.
 //
 // A "%" can be a character of its own or start an escape. So this follows every
-// reading at the same time, in one pass over b.
+// reading at the same time, in one pass over b. Ordinary text has hardly any
+// readings, but a secret that repeats itself can have thousands at each place. When
+// that takes too long, all of b goes.
 func replaceEscaped(b, form []byte) []byte {
 	type reading struct{ start, done int } // the first done bytes of form are b[start:here]
 	var next [maxEscape + 1][]reading      // the readings that go on at a later place in b
 	var out []byte
 	last := 0
 	seen := make([]int, len(form)) // where each done was handled last, plus one
+	budget := maxReadings*len(b) + 1<<16
 
 	for i := 0; i < len(b); i++ {
 		here := &next[i%len(next)]
@@ -106,6 +112,9 @@ func replaceEscaped(b, form []byte) []byte {
 			continue
 		}
 		readings := append(*here, reading{start: i})
+		if budget -= len(readings); budget < 0 {
+			return []byte(Redacted)
+		}
 		*here = readings[:0]
 		char, size := unescape(b[i:])
 

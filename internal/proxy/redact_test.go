@@ -87,13 +87,32 @@ func TestRedactLeavesOtherTextAlone(t *testing.T) {
 	}
 }
 
-// A value with many readings must not take forever.
+// Different escapes in one value, as after encoding it twice.
+func TestRedactMixedEscapes(t *testing.T) {
+	r := newRedactor(map[string][]byte{"A": []byte("TESTONLY+/=")})
+	for _, s := range []string{`\u0054ESTONLY%2B%2f=`, `TESTONL\u0059%2b\/%3D`, `%54ESTONLY+\u002f\u003d`} {
+		if got := r.string("before " + s + " after"); got != "before "+Redacted+" after" {
+			t.Errorf("%q became %q", s, got)
+		}
+	}
+}
+
+// A value with many readings must not take forever, and must not come back either.
 func TestRedactManyReadings(t *testing.T) {
-	r := newRedactor(map[string][]byte{"A": []byte(strings.Repeat(`\`, 60) + "x")})
-	start := time.Now()
-	r.string(strings.Repeat(`\`, 2000))
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("it took %v", d)
+	for _, tt := range []struct{ secret, text string }{
+		{strings.Repeat(`\`, 60) + "x", strings.Repeat(`\`, 2000)},
+		{strings.Repeat("a", 512) + "!", strings.Repeat("a", 4<<20) + "%21"},
+		{strings.Repeat("a", 64<<10), "%" + strings.Repeat("a", 1<<20)},
+	} {
+		r := newRedactor(map[string][]byte{"A": []byte(tt.secret)})
+		start := time.Now()
+		got := r.string(tt.text)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%d bytes of secret: it took %v", len(tt.secret), d)
+		}
+		if strings.HasSuffix(got, "a%21") || strings.Contains(got, tt.secret) {
+			t.Errorf("%d bytes of secret: it is still there", len(tt.secret))
+		}
 	}
 }
 
@@ -105,6 +124,9 @@ func FuzzRedact(f *testing.F) {
 			return
 		}
 		r := newRedactor(map[string][]byte{"A": []byte(secret)})
+		if got := r.string("\x00" + everyByte(secret) + "\x00"); strings.Contains(got, everyByte(secret)) {
+			t.Errorf("%q is still in %q with escapes", secret, got)
+		}
 		for _, s := range []string{text, text + everyByte(secret) + text, text + secret} {
 			if got := r.string(s); strings.Contains(got, secret) && !strings.Contains(strings.ReplaceAll(got, Redacted, "\x00"), secret) {
 				t.Skip() // made by the marker itself

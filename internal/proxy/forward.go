@@ -88,8 +88,9 @@ func scrubHeaders(in http.Header, scrub *redactor) map[string][]string {
 			continue
 		}
 		for _, v := range vs {
-			// JSON cannot carry other bytes, and an old Latin-1 header must not fail the call.
-			out[k] = append(out[k], strings.ToValidUTF8(scrub.string(v), "\uFFFD"))
+			// JSON cannot carry other bytes, and an old Latin-1 header must not fail the
+			// call. The replacement could complete a secret, so it is scrubbed again.
+			out[k] = append(out[k], scrub.string(strings.ToValidUTF8(scrub.string(v), "\uFFFD")))
 		}
 	}
 	return out
