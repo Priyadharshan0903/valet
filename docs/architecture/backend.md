@@ -209,7 +209,7 @@ DPoP proof (RFC 9449): a small JWT that the client signs for that one request.
 |---|---|
 | `jwk` header | The key the token is bound to |
 | `htm`, `htu` | The method, and `VALET_PUBLIC_URL` plus the path. The `Host` header is never used, because the caller controls it |
-| `ath` | The hash of the access token |
+| `ath` | The hash of the access token. Left out for `/v1/token`, where there is none yet |
 | `iat` | Within 60 s |
 | `jti` | New. It is stored for 5 minutes with a conditional put, so of two copies exactly one gets through |
 
