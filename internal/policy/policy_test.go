@@ -88,6 +88,13 @@ func TestCheck(t *testing.T) {
 		{"encoded dot segment", Request{Method: "GET", Host: "api.github.com", Path: "/a/%2e%2E/b", Uses: open}, "route_not_allowed"},
 		{"double slash", Request{Method: "GET", Host: "api.github.com", Path: "/a//b", Uses: open}, "route_not_allowed"},
 		{"encoded slash", Request{Method: "GET", Host: "api.github.com", Path: "/a%2fb", Uses: open}, "route_not_allowed"},
+		{"encoded twice", Request{Method: "GET", Host: "api.github.com", Path: "/a/..%252Fb", Uses: open}, "route_not_allowed"},
+		{"dot segment with a parameter", Request{Method: "GET", Host: "api.github.com", Path: "/a/..;/b", Uses: open}, "route_not_allowed"},
+		{"the same, encoded", Request{Method: "GET", Host: "api.github.com", Path: "/a/..%3Bx=1/b", Uses: open}, "route_not_allowed"},
+		{"only a parameter", Request{Method: "GET", Host: "api.github.com", Path: "/a/;x/b", Uses: open}, "route_not_allowed"},
+		{"NUL", Request{Method: "GET", Host: "api.github.com", Path: "/a%00", Uses: open}, "route_not_allowed"},
+		{"ordinary parameter", Request{Method: "GET", Host: "api.github.com", Path: "/a;v=1/b%20c/100%25", Uses: open}, ""},
+		{"a parameter does not fit an allowed route", Request{Method: "GET", Host: "api.github.com", Path: "/user/repos;x", Uses: inHeader}, "route_not_allowed"},
 		{"backslash", Request{Method: "GET", Host: "api.github.com", Path: `/a\b`, Uses: open}, "route_not_allowed"},
 		{"empty path", Request{Method: "GET", Host: "api.github.com", Path: "", Uses: open}, "route_not_allowed"},
 
@@ -180,6 +187,17 @@ func TestNeedsApproval(t *testing.T) {
 		{"POST", "/Admin/KEYS", true},
 		{"POST", "/%61dmin/keys", true},
 		{"DELETE", "/repos/me/app/", true},
+		{"POST", "/admin/keys;x=1", true},
+		{"POST", "/admin;x=1/keys", true},
+		{"POST", "/admin/keys%3Bx=1", true},
+		{"POST", "/admin/keys.json", true},
+		{"POST", "/admin/keys%20", true},
+		{"POST", "/admin/keys.", true},
+		{"DELETE", "/repos/me/app;x=1", true},
+		// Other routes.
+		{"POST", "/admin/keyset", false},
+		{"POST", "/admin/keys-old", false},
+		{"POST", "/admin/key", false},
 	}
 	for _, tt := range tests {
 		d, err := Check(Scope{Secrets: []string{"A"}}, func(string) (vault.Policy, bool) { return p, true },
