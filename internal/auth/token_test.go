@@ -100,8 +100,10 @@ func unsignedJWT(claims any) string {
 func (f *tokenFixture) exchange(assertion string) (*httptest.ResponseRecorder, api.TokenResponse) {
 	f.t.Helper()
 	body, _ := json.Marshal(api.TokenRequest{ClientAssertion: assertion})
+	r := httptest.NewRequest("POST", "/v1/token", strings.NewReader(string(body)))
+	r.Header.Set("DPoP", f.proof(f.key, "POST", "/v1/token", ""))
 	rec := httptest.NewRecorder()
-	f.tokens.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/token", strings.NewReader(string(body))))
+	f.tokens.ServeHTTP(rec, r)
 	var out api.TokenResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec, out
@@ -182,7 +184,8 @@ func TestAssertionIsSingleUse(t *testing.T) {
 
 func (f *tokenFixture) authenticate(token string) (Client, error) {
 	r := httptest.NewRequest("GET", "/v1/catalog", nil)
-	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Authorization", "DPoP "+token)
+	r.Header.Set("DPoP", f.proof(f.key, "GET", "/v1/catalog", token))
 	return f.tokens.Authenticate(r)
 }
 
@@ -192,7 +195,7 @@ func TestAccessTokenCarriesTheClientsScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ID != f.client.ID || c.Scope.AllSecrets || !c.Scope.Allows("GITHUB_TOKEN") || c.Scope.Allows("OTHER") || len(c.Scope.Routes) != 1 {
+	if c.ID != f.client.ID || !c.Scope.Allows("GITHUB_TOKEN") || c.Scope.Allows("OTHER") || len(c.Scope.Routes) != 1 {
 		t.Fatalf("client = %+v", c)
 	}
 	if got, _ := f.cfg.Clients.Get(context.Background(), f.client.ID); got.LastSeenAt.IsZero() {
@@ -296,21 +299,5 @@ func TestSigningKeyIsCreatedOnce(t *testing.T) {
 	}
 	if strings.Contains(string(rec.Ciphertext), string(instances[0].signing.key.Seed())) {
 		t.Fatal("the signing key is stored in plain text")
-	}
-}
-
-func TestAny(t *testing.T) {
-	f := newTokenFixture(t)
-	dev := strings.Repeat("t", 32)
-	any := Any{NewDevClient(dev), f.tokens}
-	for token, wantID := range map[string]string{dev: "dev", f.accessToken(): f.client.ID, "wrong": ""} {
-		r := httptest.NewRequest("GET", "/", nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		if c, err := any.Authenticate(r); c.ID != wantID || (err == nil) != (wantID != "") {
-			t.Errorf("token %.8s: client %q, err %v; want %q", token, c.ID, err, wantID)
-		}
-	}
-	if _, err := (Any{}).Authenticate(httptest.NewRequest("GET", "/", nil)); err == nil {
-		t.Error("an empty list accepted a caller")
 	}
 }

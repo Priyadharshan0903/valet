@@ -224,42 +224,6 @@ func TestFromLookup(t *testing.T) {
 			wantErr: "is not local",
 		},
 		{
-			name: "dev client token in local dev",
-			env: map[string]string{
-				"VALET_ENV": "dev", "VALET_LOCAL": "1", "VALET_KEY_PROVIDER": "local",
-				"VALET_DEV_CLIENT_TOKEN": strings.Repeat("t", MinDevTokenLen),
-			},
-			check: func(t *testing.T, c Config) {
-				if len(c.DevClientToken) != MinDevTokenLen {
-					t.Error("DevClientToken not read")
-				}
-			},
-		},
-		{
-			name: "dev client token is refused in prod",
-			env: map[string]string{
-				"VALET_ENV": "prod", "VALET_LOCAL": "1", "VALET_KMS_KEY_ID": "alias/valet",
-				"VALET_DEV_CLIENT_TOKEN": strings.Repeat("t", MinDevTokenLen),
-			},
-			wantErr: "VALET_DEV_CLIENT_TOKEN needs",
-		},
-		{
-			name: "dev client token is refused on Lambda",
-			env: map[string]string{
-				"VALET_ENV": "dev", "VALET_KEY_PROVIDER": "local",
-				"VALET_DEV_CLIENT_TOKEN": strings.Repeat("t", MinDevTokenLen),
-			},
-			wantErr: "VALET_DEV_CLIENT_TOKEN needs",
-		},
-		{
-			name: "short dev client token is refused without echoing it",
-			env: map[string]string{
-				"VALET_ENV": "dev", "VALET_LOCAL": "1", "VALET_KEY_PROVIDER": "local",
-				"VALET_DEV_CLIENT_TOKEN": "SECRETVALUE",
-			},
-			wantErr: "at least 32 characters",
-		},
-		{
 			name: "master key error never echoes the value",
 			env: map[string]string{
 				"VALET_ENV": "dev", "VALET_KEY_PROVIDER": "local", "VALET_LOCAL_MASTER_KEY": "not base64 SECRETVALUE",

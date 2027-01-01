@@ -18,6 +18,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 const maxBody = 1 << 20 // the limit of /v1/proxy
@@ -70,10 +71,9 @@ func (h *helper) sendToValet(w http.ResponseWriter, r *http.Request, req placeho
 	if !utf8.Valid(req.Body) {
 		in.Body, in.BodyEncoding = base64.StdEncoding.EncodeToString(req.Body), api.EncodingBase64
 	}
-	resp, err := h.broker.Do(r.Context(), in)
-	if rejected, ok := errors.AsType[*RejectedError](err); ok {
-		p := rejected.Problem
-		refuse(w, max(p.Status, http.StatusBadRequest), p.Code, p.Detail) // never looks like a success
+	resp, err := h.broker.Proxy(r.Context(), in)
+	if rejected, ok := errors.AsType[*valet.Error](err); ok {
+		refuse(w, max(rejected.Status, http.StatusBadRequest), rejected.Code, rejected.Detail) // never looks like a success
 		return
 	}
 	if err != nil {

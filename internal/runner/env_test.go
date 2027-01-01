@@ -20,7 +20,7 @@ func TestChildEnv(t *testing.T) {
 	parent := []string{
 		"PATH=/bin", "HOME=/home/me", "EDITOR=vi",
 		"GITHUB_TOKEN=ghp_TESTONLY-real-key-in-the-shell",
-		"VALET_DEV_CLIENT_TOKEN=TESTONLY-token", "VALET_URL=http://127.0.0.1:8787",
+		"VALET_LOCAL_MASTER_KEY=TESTONLY-token", "VALET_URL=http://127.0.0.1:8787",
 		"SSL_CERT_FILE=/old.pem", "NO_PROXY=example.com",
 	}
 	env, warnings := childEnv(parent, "http://valet:pw@127.0.0.1:1", "/tmp/bundle.pem",

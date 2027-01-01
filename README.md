@@ -197,29 +197,19 @@ valetctl client revoke laptop     # cuts it off at once
 The key pair is made on your machine. The private key stays in
 `~/.config/valet/laptop.key`, and only the public key is sent to Valet.
 
-> Clients cannot be used with `valetctl run` yet. That comes with DPoP, in the
-> next step of the plan.
-
 ### Run a command through Valet
 
 `valetctl run` starts any command so that its API calls go through Valet. The
 command needs no changes, and it never holds the real key.
-
-First start Valet with a dev client token. This client is temporary and may use
-every secret, so it works only in local dev:
-
-```sh
-export VALET_DEV_CLIENT_TOKEN=$(openssl rand -hex 32)
-make dev
-```
-
-In another terminal with the same token:
 
 ```sh
 valetctl run -- sh -c 'curl https://api.github.com/user -H "Authorization: Bearer $GITHUB_TOKEN"'
 valetctl run -- claude
 valetctl run -- env | grep GITHUB_TOKEN     # GITHUB_TOKEN={{secret:GITHUB_TOKEN}}
 ```
+
+It runs as the only client in `~/.config/valet`. With several, pick one:
+`valetctl run --client laptop -- claude`.
 
 The command gets one variable per secret, and each holds only a placeholder. A
 local helper on `127.0.0.1` catches requests to the hosts of your secrets and
@@ -242,17 +232,31 @@ An error from Valet reaches the command as a normal HTTP error with a
 - `valetctl run` stops if `HTTPS_PROXY` is already set, because it cannot chain
   proxies.
 
-You can also call the API yourself:
+**What a thief could do**
 
-```sh
-curl -s http://127.0.0.1:8787/v1/proxy \
-  -H "Authorization: Bearer $VALET_DEV_CLIENT_TOKEN" \
-  -d '{
-    "method": "GET",
-    "url": "https://api.github.com/user",
-    "headers": {"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"}
-  }'
+Every call to Valet carries a short-lived token and a DPoP proof, signed with the
+client's private key for that one request. A stolen token is useless without the
+key, and a stolen proof cannot be used twice.
+
+DPoP does not stop an agent from misusing `valetctl run` while it is running. The
+helper signs whatever the agent sends. The secret's policy and the client's scope
+limit the damage, so give each client only the secrets and routes it needs.
+Rate limits, the audit log and approvals come in later steps of the plan.
+
+### Use Valet from Go
+
+```go
+key, err := valet.LoadKey(home + "/.config/valet/laptop.key")
+client, err := valet.New("http://127.0.0.1:8787", key)
+resp, err := client.Proxy(ctx, valet.ProxyRequest{
+	Method:  "GET",
+	URL:     "https://api.github.com/user",
+	Headers: map[string]string{"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"},
+})
 ```
+
+The package is `github.com/Priyadharshan0903/valet/sdk/go`. It gets tokens and
+signs a new proof for every request.
 
 ### Dashboard
 
@@ -296,7 +300,6 @@ one is missing or unsafe.
 | `VALET_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | Dev only and loopback only. Required in dev with `dynamodb`, so dev never touches real AWS |
 | `VALET_KEY_PROVIDER` | `local`, `kms` | Defaults to `kms`. `local` is refused in prod |
 | `VALET_KMS_KEY_ID` | key ID, ARN or alias | Required with `kms` |
-| `VALET_DEV_CLIENT_TOKEN` | 32 characters or more | Local dev only. Turns on the temporary dev client |
 | `VALET_LOCAL_MASTER_KEY` | 32 bytes, base64 | Optional, `local` only |
 
 ## License

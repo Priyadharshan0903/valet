@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -18,80 +16,11 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/config"
 	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
-	"github.com/Priyadharshan0903/valet/internal/vault"
+	"github.com/Priyadharshan0903/valet/internal/server"
 )
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-
-func testApp(t *testing.T, cfg config.Config) *app {
-	t.Helper()
-	keys, err := vault.NewEphemeralLocalKeyProvider()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.PublicURL = &url.URL{Scheme: "http", Host: "127.0.0.1:8787"}
-	return newApp(cfg, discardLogger(), keys, nil)
-}
-
-var localDev = config.Config{Env: config.EnvDev, Local: true}
-
-func TestRoutes(t *testing.T) {
-	h := testApp(t, localDev).routes()
-
-	tests := []struct {
-		method, path string
-		wantStatus   int
-		wantBody     string
-	}{
-		{http.MethodGet, "/healthz", http.StatusOK, `{"status":"ok"}`},
-		{http.MethodHead, "/healthz", http.StatusOK, ""},
-		{http.MethodPost, "/healthz", http.StatusMethodNotAllowed, ""},
-		{http.MethodGet, "/nope", http.StatusNotFound, ""},
-		{http.MethodGet, "/v1/catalog", http.StatusUnauthorized, ""},
-		{http.MethodPost, "/v1/proxy", http.StatusUnauthorized, ""}, // no dev client: nobody gets in
-	}
-	for _, tt := range tests {
-		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
-			}
-			if tt.wantBody != "" {
-				if got := strings.TrimSpace(rec.Body.String()); got != tt.wantBody {
-					t.Fatalf("body = %q, want %q", got, tt.wantBody)
-				}
-				if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-					t.Fatalf("Content-Type = %q", ct)
-				}
-			}
-		})
-	}
-}
-
-func TestAdminIsMountedOnlyInLocalDev(t *testing.T) {
-	tests := []struct {
-		name string
-		cfg  config.Config
-		want int
-	}{
-		{"local dev", config.Config{Env: config.EnvDev, Local: true}, http.StatusOK},
-		{"dev on Lambda", config.Config{Env: config.EnvDev}, http.StatusNotFound},
-		{"prod", config.Config{Env: config.EnvProd, Local: true}, http.StatusNotFound},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "/cli/admin/secrets", nil)
-			r.Host = "127.0.0.1:8787"
-			rec := httptest.NewRecorder()
-			testApp(t, tt.cfg).routes().ServeHTTP(rec, r)
-			if rec.Code != tt.want {
-				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
-			}
-		})
-	}
 }
 
 func TestLoggerRedactsSecrets(t *testing.T) {
@@ -132,7 +61,7 @@ func TestDevCreatesTheTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range tables {
+	for _, want := range server.Tables {
 		if !slices.Contains(out.TableNames, want.Name) {
 			t.Errorf("table %s was not created", want.Name)
 		}
@@ -145,7 +74,7 @@ func TestServeAnswersAndShutsDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	handler := testApp(t, localDev).routes()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
