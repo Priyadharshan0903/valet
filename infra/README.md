@@ -159,30 +159,52 @@ cd infra && terraform plan -out=plan && terraform apply plan
 
 `valet_secrets`, `valet_clients` and `valet_admin` can go back to any second of the
 last 35 days. AWS restores into a new table, and Valet keeps using the old one, so
-copy the good records over:
+copy the good records over. Do one step at a time, and stop if a command fails:
+until step 5 nothing is lost, and you can repeat any step.
 
-```sh
-# 1. Stop Valet, so that nothing changes while you work.
-aws lambda put-function-concurrency --function-name valet --reserved-concurrent-executions 0
+1. Stop Valet, so that nothing changes while you work. The region is `ap-south-1`,
+   unless you set another one in `terraform.tfvars`.
 
-# 2. Restore next to the real table. This can take a while.
-aws dynamodb restore-table-to-point-in-time --source-table-name valet_secrets \
-  --target-table-name valet_secrets_restored --restore-date-time 2027-01-31T10:00:00Z
-aws dynamodb wait table-exists --table-name valet_secrets_restored
+   ```sh
+   export AWS_REGION=<region>
+   aws lambda put-function-concurrency --function-name valet --reserved-concurrent-executions 0
+   ```
 
-# 3. For each record that is wrong, look at the old one and copy it back.
-aws dynamodb get-item --table-name valet_secrets_restored \
-  --key '{"name": {"S": "GITHUB_TOKEN"}}' --query Item > item.json
-aws dynamodb put-item --table-name valet_secrets --item file://item.json
+2. Restore next to the real table, to a time such as `2027-01-31T10:00:00Z`. This can
+   take a while. If `wait` gives up, run it again.
 
-# 4. Start Valet again, check it, and delete the copy.
-aws lambda delete-function-concurrency --function-name valet
-aws dynamodb delete-table --table-name valet_secrets_restored
-```
+   ```sh
+   aws dynamodb restore-table-to-point-in-time --source-table-name valet_secrets \
+     --target-table-name valet_secrets_restored --restore-date-time <time in UTC>
+   aws dynamodb wait table-exists --table-name valet_secrets_restored
+   ```
 
-The key of `valet_clients` is `client_id`, and the one of `valet_admin` is `id`. A
-client that you bring back can be active again although you revoked it later, so look
-at `valetctl client list` afterwards. Secret values in `item.json` are encrypted.
+3. For each record that is wrong, look at the old one and copy it back. Secret values
+   in `item.json` are encrypted.
+
+   ```sh
+   aws dynamodb get-item --table-name valet_secrets_restored \
+     --key '{"name": {"S": "GITHUB_TOKEN"}}' --query Item > item.json
+   cat item.json
+   aws dynamodb put-item --table-name valet_secrets --item file://item.json
+   ```
+
+   The key of `valet_clients` is `client_id`, and the one of `valet_admin` is `id`. A
+   client that you bring back can be active again although you revoked it later, or
+   have an older scope. So check `status` and the scope in `item.json`, and correct
+   them before `put-item`, while Valet is still stopped.
+
+4. Start Valet again, and check that it works.
+
+   ```sh
+   aws lambda delete-function-concurrency --function-name valet
+   ```
+
+5. Only then delete the copy.
+
+   ```sh
+   aws dynamodb delete-table --table-name valet_secrets_restored
+   ```
 
 ## Tear down
 
