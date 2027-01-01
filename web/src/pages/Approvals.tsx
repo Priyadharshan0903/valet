@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type Approval, type ApprovalStatus } from "../api";
 import { BrandIcon } from "../components/BrandIcon";
 import { useStepUp } from "../components/StepUp";
@@ -33,18 +33,12 @@ function Body({ of: a }: { of: Approval }) {
 }
 
 export function ApprovalsPage() {
-  const list = useAsync(() => api.listApprovals());
+  // Requests come in while the page is open, and an agent is waiting on the other end.
+  const list = useAsync(() => api.listApprovals(), [], 5000);
   const stepUp = useStepUp();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<"pending" | "history">("pending");
-
-  // Requests come in while the page is open, and an agent is waiting on the other end.
-  const { reload } = list;
-  useEffect(() => {
-    const timer = setInterval(reload, 5000);
-    return () => clearInterval(timer);
-  }, [reload]);
 
   async function decide(a: Approval, verdict: "approve" | "deny") {
     setBusy(a.approval_id);
