@@ -242,7 +242,8 @@ yourself.
 
 ### See what happened
 
-Every request through Valet leaves one entry, allowed or not:
+Every request that a client sends through Valet leaves one entry, allowed or not.
+Callers that Valet does not know appear only in its own log:
 
 ```sh
 valetctl audit tail

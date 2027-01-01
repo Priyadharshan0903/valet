@@ -158,4 +158,5 @@ the request, and it still gets its audit entry.
 - **The index doubles the cost of an audit write** and can be a moment behind, so
   a brand new entry may show up in the list a second late.
 - **About seven DynamoDB calls per proxied request.** Cheap and fast enough, but
-  each one can fail, and a failure rejects the request (deny by default).
+  each one can fail, and a failure rejects the request (deny by default). The exceptions
+  come after the request was sent: the result in the audit entry and `last_used_at`.
