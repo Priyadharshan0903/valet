@@ -2,44 +2,48 @@ package ssrf
 
 import "net/netip"
 
-// blockedPrefixes lists the address ranges Valet must never call (F2). It also
-// covers IPv6 forms that can carry an IPv4 address: IPv4-mapped addresses are
-// unmapped before this check, and NAT64, Teredo and 6to4 are blocked by prefix.
-var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	// IPv6 loopback, unspecified and IPv4-compatible addresses.
-	netip.MustParsePrefix("::/96"),
-	// IPv6 forms that embed an IPv4 address.
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64
-	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
-	netip.MustParsePrefix("2001::/32"),      // Teredo
-	netip.MustParsePrefix("2002::/16"),      // 6to4
-	// IPv6 private, link-local, site-local and multicast ranges.
-	netip.MustParsePrefix("fc00::/7"),
-	netip.MustParsePrefix("fe80::/10"),
-	netip.MustParsePrefix("fec0::/10"),
-	netip.MustParsePrefix("ff00::/8"),
+// blocked lists every range Valet must never call (F2). Keep it in step with
+// PLAN.md section 7.
+var blocked = prefixes(
+	// IPv4. IPv4-mapped IPv6 addresses are unmapped first, so these cover both.
+	"0.0.0.0/8",      // this network
+	"10.0.0.0/8",     // private
+	"100.64.0.0/10",  // carrier NAT, also used inside AWS
+	"127.0.0.0/8",    // loopback
+	"169.254.0.0/16", // link-local, cloud metadata
+	"172.16.0.0/12",  // private
+	"192.0.0.0/24",   // protocol assignments
+	"192.168.0.0/16", // private
+	"198.18.0.0/15",  // benchmarks
+	"224.0.0.0/4",    // multicast
+	"240.0.0.0/4",    // reserved, broadcast
+	"::/96",          // unspecified, loopback and the old IPv4-compatible form
+	"64:ff9b::/96",   // NAT64, holds an IPv4 address
+	"64:ff9b:1::/48", // NAT64 for local use
+	"2001::/32",      // Teredo, holds an IPv4 address
+	"2002::/16",      // 6to4, holds an IPv4 address
+	"fc00::/7",       // private, includes the AWS metadata address fd00:ec2::254
+	"fe80::/10",      // link-local
+	"fec0::/10",      // old site-local
+	"ff00::/8",       // multicast
+)
+
+func prefixes(list ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(list))
+	for i, s := range list {
+		out[i] = netip.MustParsePrefix(s)
+	}
+	return out
 }
 
-// allowedIP reports whether addr may be dialled. IPv4-mapped IPv6 addresses
-// are compared as IPv4.
-func allowedIP(addr netip.Addr) bool {
-	if !addr.IsValid() {
+// allowedIP reports whether ip is a public address.
+func allowedIP(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if !ip.IsValid() {
 		return false
 	}
-	addr = addr.Unmap().WithZone("")
-	for _, prefix := range blockedPrefixes {
-		if prefix.Contains(addr) {
+	for _, p := range blocked {
+		if p.Contains(ip) {
 			return false
 		}
 	}

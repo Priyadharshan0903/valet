@@ -119,14 +119,12 @@ any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
 are replaced as well (R2). A compressed response is refused, because it cannot
 be scanned (R3).
 
-The destination is reached only through `internal/ssrf`. It accepts `https` on
-port 443 and rejects a host given as an IP address in any spelling. It looks
-up DNS itself and refuses the request when any answer is in an internal range
-(F2), including IPv4-mapped IPv6, NAT64, Teredo and 6to4 forms. It then dials
-the exact address it checked while TLS verifies the certificate for the
-original host name, so a changed DNS answer cannot redirect the connection
-(F3). Redirects are not followed (F4), environment proxies are ignored and
-timeouts are fixed (F5). There is no switch to turn the guard off.
+`internal/ssrf` is the only way out. It resolves the name itself, refuses the
+host if any address is not public, and connects to the address it checked, so a
+DNS answer that changes in between has no effect. `proxy.New` accepts only this
+transport, and no setting switches it off. The URL is checked while the request
+is parsed. The addresses can only be checked at connect time, which is after the
+key was decrypted, but still before anything is sent.
 
 ## Secret storage
 

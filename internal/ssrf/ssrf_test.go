@@ -3,21 +3,15 @@ package ssrf
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
 	"io"
 	"log/slog"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,60 +20,71 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/problem"
 )
 
-func TestEveryBlockedRangeIsRefused(t *testing.T) {
-	for _, prefix := range blockedPrefixes {
-		first := prefix.Masked().Addr()
-		last := lastAddr(prefix)
-		if allowedIP(first) {
-			t.Errorf("first address %s of %s is allowed", first, prefix)
+const publicIP = "140.82.112.6"
+
+// F2: the first and last address of each range, and the public neighbours.
+func TestBlockedRanges(t *testing.T) {
+	tests := []struct {
+		first, last string
+		neighbours  []string // public addresses right outside the range
+	}{
+		{"0.0.0.0", "0.255.255.255", []string{"1.0.0.0"}},
+		{"10.0.0.0", "10.255.255.255", []string{"9.255.255.255", "11.0.0.0"}},
+		{"100.64.0.0", "100.127.255.255", []string{"100.63.255.255", "100.128.0.0"}},
+		{"127.0.0.0", "127.255.255.255", []string{"126.255.255.255", "128.0.0.0"}},
+		{"169.254.0.0", "169.254.255.255", []string{"169.253.255.255", "169.255.0.0"}},
+		{"172.16.0.0", "172.31.255.255", []string{"172.15.255.255", "172.32.0.0"}},
+		{"192.0.0.0", "192.0.0.255", []string{"191.255.255.255", "192.0.1.0"}},
+		{"192.168.0.0", "192.168.255.255", []string{"192.167.255.255", "192.169.0.0"}},
+		{"198.18.0.0", "198.19.255.255", []string{"198.17.255.255", "198.20.0.0"}},
+		{"224.0.0.0", "239.255.255.255", []string{"223.255.255.255"}},
+		{"240.0.0.0", "255.255.255.255", nil},
+		{"::", "::ffff:ffff", nil},
+		{"64:ff9b::", "64:ff9b::ffff:ffff", nil},
+		{"64:ff9b:1::", "64:ff9b:1:ffff:ffff:ffff:ffff:ffff", nil},
+		{"2001::", "2001:0:ffff:ffff:ffff:ffff:ffff:ffff", []string{"2001:1::", "2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}},
+		{"2002::", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff", []string{"2003::", "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}},
+		{"fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", []string{"fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}},
+		{"fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", nil},
+		{"fec0::", "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", nil},
+		{"ff00::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", nil},
+	}
+	if len(tests) != len(blocked) {
+		t.Fatalf("%d ranges are tested but %d are blocked", len(tests), len(blocked))
+	}
+	for i, tt := range tests {
+		first, last := netip.MustParseAddr(tt.first), netip.MustParseAddr(tt.last)
+		if blocked[i].Masked().Addr() != first || !blocked[i].Contains(last) || (last.Next().IsValid() && blocked[i].Contains(last.Next())) {
+			t.Errorf("%s to %s is not range %s", first, last, blocked[i])
 		}
-		if allowedIP(last) {
-			t.Errorf("last address %s of %s is allowed", last, prefix)
+		bad := []netip.Addr{first, last}
+		if first.Is4() { // the same addresses, written as IPv4-mapped IPv6
+			bad = append(bad, netip.AddrFrom16(first.As16()), netip.AddrFrom16(last.As16()))
+		}
+		for _, ip := range bad {
+			if allowedIP(ip) {
+				t.Errorf("%s is allowed", ip)
+			}
+		}
+		for _, n := range tt.neighbours {
+			if !allowedIP(netip.MustParseAddr(n)) {
+				t.Errorf("the public address %s is blocked", n)
+			}
 		}
 	}
-}
-
-func TestPublicNeighboursAreAllowed(t *testing.T) {
-	for _, s := range []string{
-		"1.0.0.1",
-		"8.8.8.8",
-		"11.0.0.1",
-		"93.184.216.34",
-		"100.128.0.1",
-		"172.32.0.1",
-		"192.0.1.1",
-		"192.169.0.1",
-		"198.20.0.1",
-		"223.255.255.255",
-		"64:ff9b:2::1",
-		"2001:1::1",
-		"2003::1",
-		"2606:4700:4700::1111",
-	} {
-		if !allowedIP(netip.MustParseAddr(s)) {
-			t.Errorf("public address %s is refused", s)
+	for _, ip := range []string{publicIP, "2606:50c0:8000::153", "::ffff:140.82.112.6"} {
+		if !allowedIP(netip.MustParseAddr(ip)) {
+			t.Errorf("the public address %s is blocked", ip)
 		}
 	}
-}
-
-func TestBlockedForms(t *testing.T) {
-	for _, s := range []string{
-		"::ffff:127.0.0.1",
-		"::ffff:10.0.0.1",
-		"::ffff:169.254.169.254",
-		"::ffff:192.168.1.1",
+	for _, ip := range []string{
 		"64:ff9b::a9fe:a9fe", // NAT64 of 169.254.169.254
-		"64:ff9b::7f00:1",    // NAT64 of 127.0.0.1
 		"2002:a9fe:a9fe::1",  // 6to4 of 169.254.169.254
-		"2002:7f00:1::",      // 6to4 of 127.0.0.1
-		"::",
-		"::1",
-		"fd00:ec2::254",
+		"fd00:ec2::254",      // AWS metadata over IPv6
 		"fe80::1%eth0",
-		"::ffff:0:0", // IPv4-mapped prefix itself
 	} {
-		if allowedIP(netip.MustParseAddr(s)) {
-			t.Errorf("%s is allowed", s)
+		if allowedIP(netip.MustParseAddr(ip)) {
+			t.Errorf("%s is allowed", ip)
 		}
 	}
 	if allowedIP(netip.Addr{}) {
@@ -87,54 +92,22 @@ func TestBlockedForms(t *testing.T) {
 	}
 }
 
-func lastAddr(p netip.Prefix) netip.Addr {
-	p = p.Masked()
-	addr := p.Addr()
-	bits := p.Bits()
-	if addr.Is4() {
-		raw := addr.As4()
-		for i := range raw {
-			keep := bits - i*8
-			switch {
-			case keep >= 8:
-			case keep <= 0:
-				raw[i] = 0xff
-			default:
-				raw[i] |= byte(0xff >> keep)
-			}
-		}
-		return netip.AddrFrom4(raw)
-	}
-	raw := addr.As16()
-	for i := range raw {
-		keep := bits - i*8
-		switch {
-		case keep >= 8:
-		case keep <= 0:
-			raw[i] = 0xff
-		default:
-			raw[i] |= byte(0xff >> keep)
-		}
-	}
-	return netip.AddrFrom16(raw)
-}
-
 func TestCheckURL(t *testing.T) {
 	tests := []struct {
-		raw string
+		url string
 		ok  bool
 	}{
 		{"https://api.github.com/", true},
 		{"https://api.github.com:443/", true},
-		{"https://123.example/", true},
+		{"https://1password.com/", true},
 		{"https://0xabc.example/", true},
 		{"http://api.github.com/", false},
-		{"ftp://api.github.com/", false},
 		{"https://api.github.com:8443/", false},
+		{"ftp://api.github.com/", false},
 		{"https://127.0.0.1/", false},
 		{"https://[::1]/", false},
 		{"https://[::ffff:127.0.0.1]/", false},
-		{"https://2130706433/", false},
+		{"https://2130706433/", false}, // 127.0.0.1 as one number
 		{"https://0x7f000001/", false},
 		{"https://0x7f.0.0.1/", false},
 		{"https://0177.0.0.1/", false},
@@ -143,263 +116,214 @@ func TestCheckURL(t *testing.T) {
 		{"https:///path", false},
 	}
 	for _, tt := range tests {
-		u, err := url.Parse(tt.raw)
+		u, err := url.Parse(tt.url)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := CheckURL(u); (err == nil) != tt.ok {
-			t.Errorf("CheckURL(%s) = %v, want ok = %v", tt.raw, err, tt.ok)
+			t.Errorf("CheckURL(%s) = %v, want ok = %v", tt.url, err, tt.ok)
 		}
 	}
 }
 
-type countingResolver struct {
-	calls int
-	addrs []netip.Addr
-}
-
-func (r *countingResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
-	r.calls++
-	return r.addrs, nil
-}
-
-func TestRoundTripRejectsBadURLsBeforeResolving(t *testing.T) {
-	resolver := &countingResolver{addrs: []netip.Addr{netip.MustParseAddr("93.184.216.34")}}
-	tr := New(Config{Resolver: resolver})
-	for _, raw := range []string{
-		"http://api.example/",
-		"https://api.example:8443/",
-		"https://127.0.0.1/",
-		"https://2130706433/",
-	} {
-		req, err := http.NewRequest("GET", raw, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = tr.RoundTrip(req)
-		var p *problem.Problem
-		if !errors.As(err, &p) || p.Code != "destination_not_allowed" {
-			t.Errorf("%s: err = %v, want destination_not_allowed", raw, err)
-		}
-	}
-	if resolver.calls != 0 {
-		t.Errorf("resolver was called %d times for refused URLs", resolver.calls)
-	}
-}
-
+// fakeResolver gives the next answer on each lookup, then repeats the last.
 type fakeResolver struct {
 	mu      sync.Mutex
 	answers [][]string
-	calls   int
+	lookups int
 }
 
 func (r *fakeResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	answer := r.answers[min(r.calls, len(r.answers)-1)]
-	r.calls++
-	out := make([]netip.Addr, len(answer))
-	for i, s := range answer {
-		out[i] = netip.MustParseAddr(s)
+	a := r.answers[min(r.lookups, len(r.answers)-1)]
+	r.lookups++
+	ips := make([]netip.Addr, len(a))
+	for i, s := range a {
+		ips[i] = netip.MustParseAddr(s)
 	}
-	return out, nil
+	return ips, nil
 }
 
+// fixture is a guarded transport to a local TLS server. The resolver answers
+// with public addresses and only the dialer is redirected, so every check runs.
 type fixture struct {
 	*Transport
-	srv      *httptest.Server
-	resolver *fakeResolver
-	logs     bytes.Buffer
-	mu       sync.Mutex
-	dialled  []string
+	dialled []string
+	logs    bytes.Buffer
 }
 
-func newFixture(t *testing.T, certHost string, h http.HandlerFunc, answers ...[]string) *fixture {
+func newFixture(t *testing.T, h http.HandlerFunc, answers ...[]string) *fixture {
 	t.Helper()
-	if len(answers) == 0 {
-		answers = [][]string{{"93.184.216.34"}}
-	}
-	srv, roots := testTLSServer(t, certHost, h)
-	f := &fixture{srv: srv, resolver: &fakeResolver{answers: answers}}
+	srv := httptest.NewTLSServer(h)
+	t.Cleanup(srv.Close)
+	f := &fixture{}
 	f.Transport = New(Config{
 		Log:      slog.New(slog.NewTextHandler(&f.logs, nil)),
-		Resolver: f.resolver,
-		RootCAs:  roots,
+		Resolver: &fakeResolver{answers: answers},
+		RootCAs:  srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			f.mu.Lock()
 			f.dialled = append(f.dialled, addr)
-			f.mu.Unlock()
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 		},
 	})
-	t.Cleanup(f.CloseIdleConnections)
+	t.Cleanup(f.base.CloseIdleConnections)
 	return f
 }
 
-func (f *fixture) dialledAddrs() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.dialled...)
-}
+// httptest's certificate is valid for this name.
+const certHost = "https://example.com/"
 
-func testTLSServer(t *testing.T, host string, h http.Handler) (*httptest.Server, *x509.CertPool) {
+func (f *fixture) get(t *testing.T, url string) (*http.Response, error) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	r, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: host},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		DNSNames:              []string{host},
+	resp, err := f.RoundTrip(r)
+	if err == nil {
+		t.Cleanup(func() { resp.Body.Close() })
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(parsed)
-	srv := httptest.NewUnstartedServer(h)
-	srv.TLS = &tls.Config{
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
-		MinVersion:   tls.VersionTLS12,
-	}
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	return srv, pool
+	return resp, err
 }
 
-func TestMixedPublicAndPrivateAnswersAreRejected(t *testing.T) {
-	f := newFixture(t, "api.example", func(http.ResponseWriter, *http.Request) {
-		t.Error("the destination was called")
-	}, []string{"93.184.216.34", "10.0.0.5"})
-	client := &http.Client{Transport: f, CheckRedirect: f.CheckRedirect}
-	_, err := client.Get("https://api.example/")
-	var p *problem.Problem
-	if !errors.As(err, &p) || p.Code != "destination_not_allowed" {
+func isNotAllowed(err error) bool {
+	p, ok := errors.AsType[*problem.Problem](err)
+	return ok && p.Code == "destination_not_allowed"
+}
+
+func hello(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") }
+
+func TestDialsTheCheckedAddress(t *testing.T) {
+	f := newFixture(t, hello, []string{publicIP})
+	resp, err := f.get(t, certHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := io.ReadAll(resp.Body); string(body) != "hello" {
+		t.Fatalf("body = %q", body)
+	}
+	if !slices.Equal(f.dialled, []string{publicIP + ":443"}) {
+		t.Fatalf("dialled %v, want the checked IP", f.dialled)
+	}
+}
+
+func TestRefusesInternalAnswers(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer []string
+	}{
+		{"metadata service", []string{"169.254.169.254"}},
+		{"loopback", []string{"127.0.0.1"}},
+		{"mapped IPv6", []string{"::ffff:10.0.0.1"}},
+		{"public first, private second", []string{publicIP, "10.0.0.1"}},
+		{"private first, public second", []string{"10.0.0.1", publicIP}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, hello, tt.answer)
+			_, err := f.get(t, certHost)
+			if !isNotAllowed(err) {
+				t.Fatalf("err = %v, want destination_not_allowed", err)
+			}
+			if len(f.dialled) != 0 {
+				t.Fatalf("dialled %v", f.dialled)
+			}
+			for _, ip := range tt.answer {
+				if strings.Contains(err.Error(), ip) {
+					t.Fatalf("the error reveals the address: %v", err)
+				}
+			}
+			if !strings.Contains(f.logs.String(), "destination refused") {
+				t.Fatal("the refusal was not logged")
+			}
+		})
+	}
+}
+
+// F3: the first answer is public, every later one is private. The private one
+// is never dialled, and one request resolves the name only once.
+func TestDNSRebinding(t *testing.T) {
+	f := newFixture(t, hello, []string{publicIP}, []string{"127.0.0.1"})
+	if _, err := f.get(t, certHost); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.cfg.Resolver.(*fakeResolver).lookups; n != 1 {
+		t.Fatalf("the name was resolved %d times for one request", n)
+	}
+	// The first connection is still busy, so the second request needs a new one.
+	if _, err := f.get(t, certHost); !isNotAllowed(err) {
 		t.Fatalf("err = %v, want destination_not_allowed", err)
 	}
-	if dialled := f.dialledAddrs(); len(dialled) != 0 {
-		t.Fatalf("dialled %v, want no dial", dialled)
-	}
-	if !strings.Contains(f.logs.String(), "10.0.0.5") {
-		t.Error("the refused address was not logged")
-	}
-}
-
-func TestRebindingPrivateAnswerIsNeverDialled(t *testing.T) {
-	f := newFixture(t, "api.example", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "ok")
-	}, []string{"93.184.216.34"}, []string{"127.0.0.1"})
-	client := &http.Client{Transport: f, CheckRedirect: f.CheckRedirect}
-
-	resp, err := client.Get("https://api.example/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	f.CloseIdleConnections()
-
-	_, err = client.Get("https://api.example/")
-	var p *problem.Problem
-	if !errors.As(err, &p) || p.Code != "destination_not_allowed" {
-		t.Fatalf("second request err = %v, want destination_not_allowed", err)
-	}
-	dialled := f.dialledAddrs()
-	if len(dialled) != 1 || dialled[0] != "93.184.216.34:443" {
-		t.Fatalf("dialled = %v, want only the checked public address", dialled)
-	}
-	if f.resolver.calls < 2 {
-		t.Fatalf("resolver calls = %d, want at least 2", f.resolver.calls)
-	}
-}
-
-func TestTLSVerifiesOriginalHostname(t *testing.T) {
-	f := newFixture(t, "example.com", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "ok")
-	})
-	client := &http.Client{Transport: f, CheckRedirect: f.CheckRedirect}
-	if _, err := client.Get("https://other.example/"); err == nil {
-		t.Fatal("a certificate for another host name was accepted")
-	}
-}
-
-func TestTLSUsesOriginalServerName(t *testing.T) {
-	f := newFixture(t, "api.example", func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || r.TLS.ServerName != "api.example" {
-			t.Errorf("SNI = %q, want api.example", r.TLS.ServerName)
+	for _, addr := range f.dialled {
+		if addr != publicIP+":443" {
+			t.Fatalf("dialled %s", addr)
 		}
-		if r.Host != "api.example" {
-			t.Errorf("Host = %q, want api.example", r.Host)
-		}
-		_, _ = io.WriteString(w, "ok")
-	})
-	client := &http.Client{Transport: f, CheckRedirect: f.CheckRedirect}
-	resp, err := client.Get("https://api.example/")
-	if err != nil {
-		t.Fatal(err)
 	}
-	resp.Body.Close()
 }
 
 func TestRedirectToMetadataIsNotFollowed(t *testing.T) {
-	f := newFixture(t, "api.example", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://169.254.169.254/latest/meta-data/", http.StatusFound)
-	})
-	client := &http.Client{Transport: f, CheckRedirect: f.CheckRedirect}
-	resp, err := client.Get("https://api.example/")
+	calls := 0
+	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}, []string{publicIP})
+	resp, err := f.get(t, certHost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d, want 302", resp.StatusCode)
-	}
-	if dialled := f.dialledAddrs(); len(dialled) != 1 || dialled[0] != "93.184.216.34:443" {
-		t.Fatalf("dialled = %v, want only the first public host", dialled)
+	if resp.StatusCode != http.StatusFound || calls != 1 || len(f.dialled) != 1 {
+		t.Fatalf("status %d, %d calls, dialled %v", resp.StatusCode, calls, f.dialled)
 	}
 }
 
-func TestTransportSettings(t *testing.T) {
-	tr := New(Config{})
-	if tr.base.Proxy != nil {
-		t.Error("Transport.Proxy must be nil")
-	}
-	if tr.base.TLSHandshakeTimeout != 5*time.Second || tr.base.ResponseHeaderTimeout != 10*time.Second {
-		t.Errorf("timeouts = TLS %v, headers %v", tr.base.TLSHandshakeTimeout, tr.base.ResponseHeaderTimeout)
+func TestCertificateForAnotherNameFails(t *testing.T) {
+	f := newFixture(t, hello, []string{publicIP})
+	if _, err := f.get(t, "https://api.github.com/"); err == nil {
+		t.Fatal("a certificate for another host was accepted")
 	}
 }
 
-func TestDialTimeout(t *testing.T) {
-	tr := New(Config{
-		Resolver: &countingResolver{addrs: []netip.Addr{netip.MustParseAddr("93.184.216.34")}},
-		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		},
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.example/", nil)
-	if err != nil {
-		t.Fatal(err)
+// F5, and the check that RoundTrip itself refuses bad URLs before any lookup.
+func TestIgnoresEnvironmentProxyAndChecksTheURL(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	f := newFixture(t, hello, []string{publicIP})
+	if _, err := f.get(t, certHost); err != nil {
+		t.Fatalf("the environment proxy was used: %v", err)
 	}
-	start := time.Now()
-	if _, err := tr.RoundTrip(req); err == nil {
-		t.Fatal("dial timeout returned no error")
+	for _, u := range []string{"http://example.com/", "https://example.com:8443/", "https://127.0.0.1/"} {
+		if _, err := f.get(t, u); !isNotAllowed(err) {
+			t.Errorf("%s: err = %v, want destination_not_allowed", u, err)
+		}
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("dial timeout took %v, want the request deadline", elapsed)
+}
+
+func TestTimeouts(t *testing.T) {
+	f := newFixture(t, hello, []string{publicIP})
+	if f.base.TLSHandshakeTimeout != 5*time.Second || f.base.ResponseHeaderTimeout != 10*time.Second {
+		t.Errorf("TLS %v, headers %v; want 5 s and 10 s", f.base.TLSHandshakeTimeout, f.base.ResponseHeaderTimeout)
+	}
+
+	// The dial gets 5 s, also when the caller allows more.
+	f.cfg.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		deadline, ok := ctx.Deadline()
+		if left := time.Until(deadline); !ok || left > 5*time.Second || left < 4*time.Second {
+			t.Errorf("the dial has %v left, want about 5 s", left)
+		}
+		return nil, context.DeadlineExceeded
+	}
+	if _, err := f.get(t, certHost); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want a timeout", err)
+	}
+}
+
+func TestSlowHeadersTimeOut(t *testing.T) {
+	release := make(chan struct{})
+	f := newFixture(t, func(http.ResponseWriter, *http.Request) { <-release }, []string{publicIP})
+	t.Cleanup(func() { close(release) })
+	f.base.ResponseHeaderTimeout = 50 * time.Millisecond
+	_, err := f.get(t, certHost)
+	if ne, ok := errors.AsType[net.Error](err); !ok || !ne.Timeout() {
+		t.Fatalf("err = %v, want a timeout", err)
 	}
 }

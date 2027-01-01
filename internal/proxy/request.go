@@ -3,7 +3,6 @@ package proxy
 import (
 	"encoding/base64"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/policy"
 	"github.com/Priyadharshan0903/valet/internal/problem"
+	"github.com/Priyadharshan0903/valet/internal/ssrf"
 )
 
 const (
@@ -91,11 +91,8 @@ func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
 	if u.User != nil {
 		return nil, invalid("The URL must not hold a user name or password.")
 	}
-	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") { // F1
-		return nil, notAllowed("Only https on port 443 is allowed.")
-	}
-	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
-		return nil, notAllowed("The host must be a name, not an IP address.")
+	if err := ssrf.CheckURL(u); err != nil {
+		return nil, err
 	}
 	out.host = u.Hostname()
 	out.path = u.EscapedPath()
@@ -103,10 +100,6 @@ func parse(w http.ResponseWriter, r *http.Request) (*outbound, error) {
 		out.path = "/"
 	}
 	return out, nil
-}
-
-func notAllowed(detail string) error {
-	return problem.New(http.StatusForbidden, "destination_not_allowed", detail)
 }
 
 // parseHeaders drops the headers that Valet sets itself and refuses malformed

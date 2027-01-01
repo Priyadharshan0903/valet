@@ -4,17 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json/v2"
 	"io"
 	"log/slog"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +27,8 @@ const (
 	openKey   = "open-TESTONLY+/key="
 )
 
-// fixture is a Handler in front of a fake GitHub on TLS.
+// fixture is a Handler in front of a fake GitHub on TLS. It is called
+// example.com, because that is the name in httptest's certificate.
 type fixture struct {
 	t       *testing.T
 	h       *Handler
@@ -53,76 +47,41 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	f := &fixture{t: t, store: vault.NewMemStore(), logs: new(bytes.Buffer)}
 	f.secrets = vault.NewSecrets(keys, f.store, time.Now)
 
-	srv, roots := testTLSServer(t, "api.github.com", func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls++
 		upstream(w, r)
-	})
+	}))
+	t.Cleanup(srv.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	tr := ssrf.New(ssrf.Config{
+	f.h = New(auth.NewDevClient(devToken), vault.NewOpener(f.secrets), transportTo(t, srv, log), log)
+
+	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
+		AllowedHosts:   []string{"example.com"},
+		AllowedRoutes:  []string{"GET /user", "POST /repos/*/issues", "DELETE /repos/*"},
+		ApprovalRoutes: []string{"DELETE /repos/*"},
+	})
+	f.set("OPEN_KEY", openKey, vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"headers", "query", "body"}})
+	return f
+}
+
+// transportTo is the real guarded transport. Every name resolves to a public
+// address, and only the last step, the TCP dial, goes to srv.
+func transportTo(t *testing.T, srv *httptest.Server, log *slog.Logger) *ssrf.Transport {
+	t.Helper()
+	return ssrf.New(ssrf.Config{
 		Log:      log,
-		Resolver: staticResolver{addrs: []netip.Addr{netip.MustParseAddr("93.184.216.34")}},
-		RootCAs:  roots,
+		Resolver: resolverFunc(func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("140.82.112.6")} }),
+		RootCAs:  srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 		},
 	})
-	t.Cleanup(tr.CloseIdleConnections)
-	f.h = New(auth.NewDevClient(devToken), vault.NewOpener(f.secrets), tr, log)
-
-	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
-		AllowedHosts:   []string{"api.github.com"},
-		AllowedRoutes:  []string{"GET /user", "POST /repos/*/issues", "DELETE /repos/*"},
-		ApprovalRoutes: []string{"DELETE /repos/*"},
-	})
-	f.set("OPEN_KEY", openKey, vault.Policy{AllowedHosts: []string{"api.github.com"}, AllowedIn: []string{"headers", "query", "body"}})
-	return f
 }
 
-type staticResolver struct {
-	addrs []netip.Addr
-}
+type resolverFunc func() []netip.Addr
 
-func (r staticResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
-	return r.addrs, nil
-}
-
-// testTLSServer serves h with a certificate valid for host. The returned pool
-// trusts only that certificate.
-func testTLSServer(t *testing.T, host string, h http.HandlerFunc) (*httptest.Server, *x509.CertPool) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: host},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		DNSNames:              []string{host},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(parsed)
-	srv := httptest.NewUnstartedServer(h)
-	srv.TLS = &tls.Config{
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
-		MinVersion:   tls.VersionTLS12,
-	}
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	return srv, pool
+func (f resolverFunc) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return f(), nil
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
@@ -200,7 +159,7 @@ func TestHeaderPlaceholderReachesTheDestination(t *testing.T) {
 	h["Accept"] = "application/vnd.github+json"
 	h["Accept-Encoding"] = "gzip"
 	h["Content-Length"] = "999"
-	out := f.ok(call{Method: "POST", URL: "https://api.github.com/repos/app/issues?state=open", Headers: h, Body: `{"title":"Bug"}`})
+	out := f.ok(call{Method: "POST", URL: "https://example.com/repos/app/issues?state=open", Headers: h, Body: `{"title":"Bug"}`})
 
 	if a := got.Header.Get("Authorization"); a != "Bearer "+githubKey {
 		t.Errorf("Authorization = %q", a)
@@ -208,7 +167,7 @@ func TestHeaderPlaceholderReachesTheDestination(t *testing.T) {
 	if e := got.Header.Get("Accept-Encoding"); e != "identity" {
 		t.Errorf("Accept-Encoding = %q, want identity (R3)", e)
 	}
-	if got.Host != "api.github.com" || got.URL.RequestURI() != "/repos/app/issues?state=open" || string(gotBody) != `{"title":"Bug"}` {
+	if got.Host != "example.com" || got.URL.RequestURI() != "/repos/app/issues?state=open" || string(gotBody) != `{"title":"Bug"}` {
 		t.Errorf("upstream saw %s %s with body %q", got.Host, got.URL.RequestURI(), gotBody)
 	}
 	if out.Status != 201 || out.Body != `{"id":1}` || out.BodyEncoding != "utf8" || out.RequestID == "" {
@@ -237,7 +196,7 @@ func TestQueryAndBodyPlaceholders(t *testing.T) {
 		body = string(b)
 	})
 	f.ok(call{
-		Method: "POST", URL: "https://api.github.com/x?key={{secret:OPEN_KEY}}",
+		Method: "POST", URL: "https://example.com/x?key={{secret:OPEN_KEY}}",
 		Body: base64.StdEncoding.EncodeToString([]byte("k={{secret:OPEN_KEY}}")), BodyEncoding: "base64",
 	})
 	if query != openKey || body != "k="+openKey {
@@ -259,30 +218,30 @@ func TestRefusedRequestsNeverReachTheDestination(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"placeholder in the body", call{Method: "POST", URL: "https://api.github.com/repos/app/issues", Body: "{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
-		{"placeholder in the path", call{Method: "GET", URL: "https://api.github.com/{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
+		{"placeholder in the body", call{Method: "POST", URL: "https://example.com/repos/app/issues", Body: "{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
+		{"placeholder in the path", call{Method: "GET", URL: "https://example.com/{{secret:GITHUB_TOKEN}}"}, 403, "placeholder_location_denied"},
 		{"placeholder in the host", call{Method: "GET", URL: "https://{{secret:GITHUB_TOKEN}}.evil.example/"}, 403, "placeholder_location_denied"},
-		{"placeholder in a header name", call{Method: "GET", URL: "https://api.github.com/user", Headers: map[string]string{"{{secret:GITHUB_TOKEN}}": "1"}}, 403, "placeholder_location_denied"},
+		{"placeholder in a header name", call{Method: "GET", URL: "https://example.com/user", Headers: map[string]string{"{{secret:GITHUB_TOKEN}}": "1"}}, 403, "placeholder_location_denied"},
 		{"wrong host", call{Method: "GET", URL: "https://evil.example/user", Headers: auth}, 403, "host_not_allowed"},
-		{"wrong route", call{Method: "GET", URL: "https://api.github.com/orgs", Headers: auth}, 403, "route_not_allowed"},
-		{"approval route", call{Method: "DELETE", URL: "https://api.github.com/repos/app", Headers: auth}, 403, "approval_required"},
-		{"unknown secret", call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("NOPE")}, 403, "secret_not_permitted"},
-		{"no placeholder", call{Method: "GET", URL: "https://api.github.com/user"}, 400, "no_placeholder"},
-		{"plain http", call{Method: "GET", URL: "http://api.github.com/user", Headers: auth}, 403, "destination_not_allowed"},
-		{"other port", call{Method: "GET", URL: "https://api.github.com:8443/user", Headers: auth}, 403, "destination_not_allowed"},
+		{"wrong route", call{Method: "GET", URL: "https://example.com/orgs", Headers: auth}, 403, "route_not_allowed"},
+		{"approval route", call{Method: "DELETE", URL: "https://example.com/repos/app", Headers: auth}, 403, "approval_required"},
+		{"unknown secret", call{Method: "GET", URL: "https://example.com/user", Headers: bearer("NOPE")}, 403, "secret_not_permitted"},
+		{"no placeholder", call{Method: "GET", URL: "https://example.com/user"}, 400, "no_placeholder"},
+		{"plain http", call{Method: "GET", URL: "http://example.com/user", Headers: auth}, 403, "destination_not_allowed"},
+		{"other port", call{Method: "GET", URL: "https://example.com:8443/user", Headers: auth}, 403, "destination_not_allowed"},
 		{"IP address", call{Method: "GET", URL: "https://127.0.0.1/user", Headers: auth}, 403, "destination_not_allowed"},
-		{"user info", call{Method: "GET", URL: "https://a:b@api.github.com/user", Headers: auth}, 400, "invalid_request"},
+		{"user info", call{Method: "GET", URL: "https://a:b@example.com/user", Headers: auth}, 400, "invalid_request"},
 		{"relative URL", call{Method: "GET", URL: "/user", Headers: auth}, 400, "invalid_request"},
-		{"opaque URL", call{Method: "GET", URL: "https:api.github.com/user", Headers: auth}, 400, "invalid_request"},
-		{"unknown method", call{Method: "CONNECT", URL: "https://api.github.com/user", Headers: auth}, 400, "invalid_request"},
-		{"lower case method", call{Method: "get", URL: "https://api.github.com/user", Headers: auth}, 400, "invalid_request"},
-		{"host header", call{Method: "GET", URL: "https://api.github.com/user", Headers: with("Host", "evil.example")}, 403, "header_not_allowed"},
-		{"line break in a header", call{Method: "GET", URL: "https://api.github.com/user", Headers: with("X-A", "1\r\nHost: evil.example")}, 400, "invalid_request"},
-		{"space in a header name", call{Method: "GET", URL: "https://api.github.com/user", Headers: with("Host ", "evil.example")}, 400, "invalid_request"},
-		{"repeated header", call{Method: "GET", URL: "https://api.github.com/user", Headers: with("authorization", "x")}, 400, "invalid_request"},
-		{"bad base64", call{Method: "POST", URL: "https://api.github.com/repos/app/issues", Headers: auth, Body: "%", BodyEncoding: "base64"}, 400, "invalid_request"},
-		{"unknown encoding", call{Method: "POST", URL: "https://api.github.com/repos/app/issues", Headers: auth, BodyEncoding: "gzip"}, 400, "invalid_request"},
-		{"body too large", call{Method: "POST", URL: "https://api.github.com/repos/app/issues", Headers: auth, Body: strings.Repeat("a", MaxRequestBody+1)}, 413, "request_too_large"},
+		{"opaque URL", call{Method: "GET", URL: "https:example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"unknown method", call{Method: "CONNECT", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"lower case method", call{Method: "get", URL: "https://example.com/user", Headers: auth}, 400, "invalid_request"},
+		{"host header", call{Method: "GET", URL: "https://example.com/user", Headers: with("Host", "evil.example")}, 403, "header_not_allowed"},
+		{"line break in a header", call{Method: "GET", URL: "https://example.com/user", Headers: with("X-A", "1\r\nHost: evil.example")}, 400, "invalid_request"},
+		{"space in a header name", call{Method: "GET", URL: "https://example.com/user", Headers: with("Host ", "evil.example")}, 400, "invalid_request"},
+		{"repeated header", call{Method: "GET", URL: "https://example.com/user", Headers: with("authorization", "x")}, 400, "invalid_request"},
+		{"bad base64", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: "%", BodyEncoding: "base64"}, 400, "invalid_request"},
+		{"unknown encoding", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, BodyEncoding: "gzip"}, 400, "invalid_request"},
+		{"body too large", call{Method: "POST", URL: "https://example.com/repos/app/issues", Headers: auth, Body: strings.Repeat("a", MaxRequestBody+1)}, 413, "request_too_large"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { f.refused(tt.call, tt.status, tt.code) })
@@ -304,7 +263,7 @@ func TestIdentityComesFirst(t *testing.T) {
 		}
 	}
 	// A2: a client ID in the body is not a field at all.
-	r := httptest.NewRequest("POST", "/v1/proxy", strings.NewReader(`{"method":"GET","url":"https://api.github.com/user","client_id":"admin"}`))
+	r := httptest.NewRequest("POST", "/v1/proxy", strings.NewReader(`{"method":"GET","url":"https://example.com/user","client_id":"admin"}`))
 	r.Header.Set("Authorization", "Bearer "+devToken)
 	rec := httptest.NewRecorder()
 	f.h.ServeHTTP(rec, r)
@@ -318,12 +277,12 @@ func TestEchoedKeysAreRedacted(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		w.Header().Set("X-Echo", key)
-		w.Header().Set("Location", "https://api.github.com/next?token="+key)
+		w.Header().Set("Location", "https://example.com/next?token="+key)
 		_, _ = io.WriteString(w, "plain "+key+" base64 "+base64.StdEncoding.EncodeToString([]byte("user:"+key)))
 	})
 	// OPEN_KEY looks like no known key format, so only the value itself can find it.
 	for name, key := range map[string]string{"GITHUB_TOKEN": githubKey, "OPEN_KEY": openKey} {
-		out := f.ok(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer(name)})
+		out := f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer(name)})
 		all := out.Body + strings.Join(out.Headers["X-Echo"], "") + strings.Join(out.Headers["Location"], "")
 		if strings.Contains(all, "TESTONLY") || strings.Contains(all, base64.StdEncoding.EncodeToString([]byte("user:" + key))[8:20]) {
 			t.Errorf("%s came back: %+v", name, out)
@@ -342,14 +301,14 @@ func TestCompressedResponseIsRefused(t *testing.T) {
 		_, _ = io.WriteString(zw, r.Header.Get("Authorization"))
 		_ = zw.Close()
 	})
-	f.refused(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")}, 502, "response_encoded")
+	f.refused(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 502, "response_encoded")
 }
 
 func TestRedirectIsReturnedNotFollowed(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://api.github.com/user", http.StatusFound)
+		http.Redirect(w, r, "https://example.com/user", http.StatusFound)
 	})
-	out := f.ok(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")})
+	out := f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
 	if out.Status != http.StatusFound || f.calls != 1 {
 		t.Fatalf("status %d after %d calls, want one 302", out.Status, f.calls)
 	}
@@ -370,7 +329,7 @@ func TestResponseSizesAndEncodings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tt.body) })
-			c := call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")}
+			c := call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}
 			if tt.wantEncoding == "" {
 				f.refused(c, 502, "response_too_large")
 				return
@@ -392,7 +351,7 @@ func TestTimeout(t *testing.T) {
 	f := newFixture(t, func(_ http.ResponseWriter, r *http.Request) { <-release })
 	t.Cleanup(func() { close(release) })
 	f.h.timeout = 50 * time.Millisecond
-	f.refused(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")}, 504, "upstream_timeout")
+	f.refused(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")}, 504, "upstream_timeout")
 }
 
 // Go's transport errors can quote the URL, which may hold a filled-in key.
@@ -401,7 +360,7 @@ func TestTransportErrorsDoNotLeak(t *testing.T) {
 	f.h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return nil, &net.OpError{Op: "dial " + r.URL.String(), Err: io.ErrUnexpectedEOF}
 	})
-	f.refused(call{Method: "GET", URL: "https://api.github.com/x?k={{secret:OPEN_KEY}}"}, 502, "upstream_failed")
+	f.refused(call{Method: "GET", URL: "https://example.com/x?k={{secret:OPEN_KEY}}"}, 502, "upstream_failed")
 	if logs := f.logs.String(); !strings.Contains(logs, "upstream call failed") || strings.Contains(logs, "TESTONLY") {
 		t.Fatalf("logs = %s", logs)
 	}
@@ -416,6 +375,19 @@ type failingTouch struct{ vault.SecretStore }
 
 func (failingTouch) Touch(context.Context, string, time.Time) error { return io.ErrUnexpectedEOF }
 
+// The guard's own error reaches the caller, without the address behind it.
+func TestInternalDestinationIsRefused(t *testing.T) {
+	f := newFixture(t, hello)
+	f.h.transport = ssrf.New(ssrf.Config{
+		Log:      slog.New(slog.DiscardHandler),
+		Resolver: resolverFunc(func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("169.254.169.254")} }),
+	})
+	rec := f.send(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "destination_not_allowed") || strings.Contains(rec.Body.String(), "169.254") {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestFailedLastUsedUpdateDoesNotFailTheRequest(t *testing.T) {
 	f := newFixture(t, hello)
 	keys, err := vault.NewEphemeralLocalKeyProvider()
@@ -424,8 +396,8 @@ func TestFailedLastUsedUpdateDoesNotFailTheRequest(t *testing.T) {
 	}
 	f.secrets = vault.NewSecrets(keys, failingTouch{vault.NewMemStore()}, time.Now)
 	f.h.secrets = vault.NewOpener(f.secrets)
-	f.set("GITHUB_TOKEN", githubKey, vault.Policy{AllowedHosts: []string{"api.github.com"}})
-	f.ok(call{Method: "GET", URL: "https://api.github.com/user", Headers: bearer("GITHUB_TOKEN")})
+	f.set("GITHUB_TOKEN", githubKey, vault.Policy{AllowedHosts: []string{"example.com"}})
+	f.ok(call{Method: "GET", URL: "https://example.com/user", Headers: bearer("GITHUB_TOKEN")})
 	if !strings.Contains(f.logs.String(), "could not update last_used_at") {
 		t.Fatal("the failure was not logged")
 	}

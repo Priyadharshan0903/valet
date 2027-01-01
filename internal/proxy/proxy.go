@@ -46,8 +46,9 @@ type Handler struct {
 	timeout   time.Duration
 }
 
-// New builds a Handler. transport is the only outbound path. The handler calls
-// it directly, not through an http.Client, so redirects are never followed (F4).
+// New builds a Handler. It takes the guarded transport by its own type, so no
+// other way out can be plugged in by mistake. The handler calls it directly, not
+// through an http.Client, so redirects are never followed (F4).
 func New(a auth.Authenticator, secrets *vault.Opener, transport *ssrf.Transport, log *slog.Logger) *Handler {
 	return &Handler{auth: a, secrets: secrets, transport: transport, log: log, timeout: totalTimeout}
 }
