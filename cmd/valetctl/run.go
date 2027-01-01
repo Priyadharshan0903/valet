@@ -5,8 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/url"
-	"path/filepath"
+	"os"
 	"strings"
 
 	"github.com/Priyadharshan0903/valet/internal/runner"
@@ -72,20 +73,22 @@ func (c *cli) sdkClient(name string) (*valet.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		keys, err := filepath.Glob(filepath.Join(dir, "*.key"))
-		if err != nil {
+		files, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
-		switch len(keys) {
+		var names []string
+		for _, f := range files {
+			if name, ok := strings.CutSuffix(f.Name(), ".key"); ok {
+				names = append(names, name)
+			}
+		}
+		switch len(names) {
 		case 0:
 			return nil, fmt.Errorf("there is no client key in %s: make one with valetctl client create", dir)
 		case 1:
-			name = keyName(keys[0])
+			name = names[0]
 		default:
-			names := make([]string, len(keys))
-			for i, k := range keys {
-				names[i] = keyName(k)
-			}
 			return nil, fmt.Errorf("pick a client with --client: %s", strings.Join(names, ", "))
 		}
 	}
@@ -99,5 +102,3 @@ func (c *cli) sdkClient(name string) (*valet.Client, error) {
 	}
 	return valet.New(c.url(), key)
 }
-
-func keyName(path string) string { return strings.TrimSuffix(filepath.Base(path), ".key") }

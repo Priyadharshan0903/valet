@@ -130,15 +130,15 @@ flowchart TB
   end
 
   subgraph what["What do they want"]
-    parse["Parse placeholders<br/>internal/placeholder"]
+    parse["Check the URL, parse placeholders<br/>internal/placeholder"]
     policy["Check policy<br/>internal/policy"]
     approval["Human approval if required<br/>internal/approval"]
   end
 
   subgraph doit["Do it safely"]
     audit["Audit: write the entry<br/>internal/audit"]
-    ssrf["SSRF guard<br/>internal/ssrf"]
     decrypt["Decrypt secret<br/>internal/vault"]
+    ssrf["Check the address and connect<br/>internal/ssrf"]
     forward["Inject, forward, redact<br/>internal/proxy"]
   end
 
@@ -147,7 +147,7 @@ flowchart TB
 
   req --> jwt --> revoke --> dpop --> rate
   rate --> parse --> policy --> approval
-  approval --> audit --> ssrf --> decrypt --> forward
+  approval --> audit --> decrypt --> ssrf --> forward
   forward <--> dest
   forward --> result
 ```
@@ -166,13 +166,14 @@ Only `vault.Opener` can decrypt a value, and only `internal/proxy` holds one.
 The admin API holds a `vault.Secrets`, which has no method that returns a value
 (S1).
 
-The response is scanned before it goes back. Every form in which a used key
-could return is replaced: plain, URL-encoded, JSON-escaped, hex, and base64 at
-any alignment, so `base64("user:KEY")` is found too (R1). Well-known key formats
-are replaced as well (R2). A compressed response is refused, because it cannot
-be scanned (R3).
+The response is scanned before it goes back. Every form in which a used key could
+return is replaced: plain, hex and base64, each also with any of its characters
+escaped for a URL, JSON or HTML. This also works when the text was encoded up to
+three times, such as JSON inside JSON. Base64 is found inside a longer text, such as
+`base64("user:KEY")`, too (R1). Well-known key formats are replaced as well (R2). A
+compressed response is refused, because it cannot be scanned (R3).
 
-`internal/ssrf` is the only way out. It resolves the name itself, refuses the
+`internal/ssrf` is the only way to a destination. It resolves the name itself, refuses the
 host if any address is not public, and connects to the address it checked, so a
 DNS answer that changes in between has no effect. `proxy.New` accepts only this
 transport, and no setting switches it off. The URL is checked while the request
@@ -209,7 +210,7 @@ DPoP proof (RFC 9449): a small JWT that the client signs for that one request.
 |---|---|
 | `jwk` header | The key the token is bound to |
 | `htm`, `htu` | The method, and `VALET_PUBLIC_URL` plus the path. The `Host` header is never used, because the caller controls it |
-| `ath` | The hash of the access token |
+| `ath` | The hash of the access token. Left out for `/v1/token`, where there is none yet |
 | `iat` | Within 60 s |
 | `jti` | New. It is stored for 5 minutes with a conditional put, so of two copies exactly one gets through |
 
@@ -249,10 +250,10 @@ sequenceDiagram
   token. Reads change nothing, so they need neither.
 - **Every other change also needs a passkey** used in the last 5 minutes in this
   session. Without it the answer is `passkey_required`, before the handler runs. The
-  one change that does not is revoking a client, because in an emergency nothing should
-  slow that down.
-- **The first passkey** needs a code from `valetctl passkey enroll`, which works once
-  and for 10 minutes. So someone who takes over the GitHub account cannot add their
+  changes that do not are revoking a client, because in an emergency nothing should
+  slow that down, and taking away something that a client may use.
+- **The first passkey** needs a code from `valetctl admin passkey-enroll`, which works
+  once and for 10 minutes. So someone who takes over the GitHub account cannot add their
   own passkey.
 
 The same handlers serve `/admin` and `/cli/admin`. Only the check in front of them
@@ -283,14 +284,18 @@ sequenceDiagram
   V-->>C: the answer
 ```
 
-- **The hash covers everything that reaches the destination**: client, method, URL,
-  headers, body and secret names. Change one byte and the approval does not fit.
+- **The hash covers the whole request as the client wrote it**, with placeholders:
+  client, method, URL, headers, body and secret names. Change one byte and the approval
+  does not fit. If you rotate a secret before the request comes again, it gets the new
+  value.
 - **It works once.** Of two copies sent at the same time, one changes the status to
   `used` and the other is refused.
 - **The policy is checked again** on the second request, so an approval cannot outlive
   a route that the owner has closed since.
-- **What the owner sees** has placeholders, never a key. A body that is long or not
-  text is shown as cut, with its size.
+- **What the owner sees** has placeholders in place of Valet's keys. If a client wrote a
+  key of its own into the request, only the known formats are masked. Headers and a body that are
+  long, not text or partly masked are marked as cut, because a client could use a fake
+  key to hide something.
 
 ## Secret storage
 

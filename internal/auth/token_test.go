@@ -22,6 +22,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/clients"
+	"github.com/Priyadharshan0903/valet/internal/dynamo/dynamotest"
 	"github.com/Priyadharshan0903/valet/internal/table"
 	"github.com/Priyadharshan0903/valet/internal/vault"
 )
@@ -118,6 +119,21 @@ func (f *tokenFixture) accessToken() string {
 	return out.AccessToken
 }
 
+// A name that no client can have must not reach DynamoDB, which refuses long keys
+// with an error of its own.
+func TestLongSubjectIsNotLookedUp(t *testing.T) {
+	f := newTokenFixture(t)
+	f.cfg.Clients = clients.NewRegistry(table.New[clients.Client](dynamotest.Down(), clients.Table), f.cfg.Now)
+	f.tokens = NewTokens(f.cfg)
+	for length, status := range map[int]int{128: http.StatusInternalServerError, 129: http.StatusUnauthorized} {
+		c := f.claims()
+		c.Subject = strings.Repeat("a", length)
+		if rec, _ := f.exchange(signJWT(t, jose.EdDSA, f.key, "JWT", c)); rec.Code != status {
+			t.Errorf("%d characters: %d %s, want %d", length, rec.Code, rec.Body, status)
+		}
+	}
+}
+
 func TestTokenEndpointRefusesBadAssertions(t *testing.T) {
 	f := newTokenFixture(t)
 	otherKey, other := f.register("other")
@@ -132,6 +148,7 @@ func TestTokenEndpointRefusesBadAssertions(t *testing.T) {
 	}
 	tests := map[string]string{
 		"empty":     "",
+		"long sub":  with(func(c *jwt.Claims) { c.Subject = strings.Repeat("a", 3000) }),
 		"not a JWT": "abc",
 		"alg none":  unsignedJWT(f.claims()),
 		"alg RS256": signJWT(t, jose.RS256, rsaKey, "JWT", f.claims()),
@@ -271,6 +288,16 @@ func TestRevokedClientIsCutOffAtOnce(t *testing.T) {
 	}
 	if rec, _ := f.exchange(signJWT(t, jose.EdDSA, f.key, "JWT", f.claims())); rec.Code != http.StatusUnauthorized {
 		t.Error("the revoked client got a new token")
+	}
+}
+
+// If Valet cannot read the denylist, nobody gets in.
+func TestDenylistFailsClosed(t *testing.T) {
+	f := newTokenFixture(t)
+	token := f.accessToken()
+	f.tokens.denylist = table.New[JTI](dynamotest.Down(), DenylistTable)
+	if _, err := f.authenticate(token); err == nil {
+		t.Error("a token was accepted without a look at the denylist")
 	}
 }
 

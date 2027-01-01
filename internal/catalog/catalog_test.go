@@ -27,7 +27,8 @@ func (nobody) Authenticate(*http.Request) (auth.Client, error) {
 }
 
 func limits() *ratelimit.Limiter {
-	return ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now)
+	now := time.Now() // stands still, so that no new minute begins during a test
+	return ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), func() time.Time { return now })
 }
 
 func emptySecrets(t *testing.T) *vault.Secrets {
@@ -56,7 +57,7 @@ func TestCatalogShowsOnlyTheClientsSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := secrets.Set(context.Background(), name, []byte("TESTONLY-value-0000"), &p); err != nil {
+		if _, _, err := secrets.Set(context.Background(), name, []byte("TESTONLY-value-0000"), &p, vault.AnyRevision); err != nil {
 			t.Fatal(err)
 		}
 	}

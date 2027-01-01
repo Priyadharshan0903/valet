@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -59,7 +57,7 @@ func (c *cli) passkeyReset(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*yes && !c.confirm("Remove every passkey? You will need a new code to add one.") {
+	if !*yes && !c.confirm(ctx, "Remove every passkey? You will need a new code to add one.") {
 		return errors.New("nothing removed")
 	}
 	if err := client.call(ctx, "DELETE", "/passkeys", nil, nil); err != nil {
@@ -67,12 +65,4 @@ func (c *cli) passkeyReset(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(c.stdout, "All passkeys are removed. Add a new one with: valetctl admin passkey-enroll")
 	return nil
-}
-
-// confirm asks on stderr and takes anything but a clear yes as no.
-func (c *cli) confirm(question string) bool {
-	fmt.Fprintf(c.stderr, "%s [y/N] ", question)
-	answer, _ := bufio.NewReader(c.stdin).ReadString('\n')
-	a := strings.ToLower(strings.TrimSpace(answer))
-	return a == "y" || a == "yes"
 }

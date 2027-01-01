@@ -269,7 +269,7 @@ Known limits, to state in the README: tools that ignore proxy or CA variables wi
 - P2. Placeholders in a location not in the secret's `allowed_in` -> reject (`placeholder_location_denied`).
 - P3. Secret must be in the client's scope -> else `secret_not_permitted`.
 - P4. Target host must exactly equal one of the secret's `allowed_hosts`.
-- P5. If the secret's `allowed_routes` is non-empty, method + path must match one of them; if it is **empty, every route on the allowed hosts is permitted** (owner decision, so people are not forced to enumerate whole APIs). The same rule applies to a client's `routes`: empty means no extra restriction. The host lock (P4) still always applies. The path must already be normal (no `..` segment, no `//`, no encoded slashes or dots) and matching is case-sensitive. `approval_routes` match more loosely, ignoring case and a trailing slash, because a missed approval rule would let a risky call through. Test both the empty and non-empty cases.
+- P5. If the secret's `allowed_routes` is non-empty, method + path must match one of them; if it is **empty, every route on the allowed hosts is permitted** (owner decision, so people are not forced to enumerate whole APIs). The same rule applies to a client's `routes`: empty means no extra restriction. The host lock (P4) still always applies. The path must already be normal (no `..` segment, also not as `..;`, no `//`, no slashes, dots or control characters that are encoded once or twice) and matching is case-sensitive. `approval_routes` match more loosely, ignoring case, a trailing slash and endings such as `;x=1` or `.json` that some servers drop, because a missed approval rule would let a risky call through. Test both the empty and non-empty cases.
 - P6. Client may not set hop-by-hop or routing headers: `Host`, `Connection`, `Proxy-*`, `X-Forwarded-*`, `Forwarded`, `Transfer-Encoding`, `Te`, `Upgrade`. Headers that make some servers run another method or path than the one P5 checked are refused too: `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`, `X-Original-URL`, `X-Rewrite-URL`.
 - P7. A `/v1/proxy` request with no placeholder is rejected (`no_placeholder`), so Valet is never an open relay.
 - P8. Secret names starting with `VALET_` are reserved and refused by the admin API.
@@ -282,7 +282,7 @@ Known limits, to state in the README: tools that ignore proxy or CA variables wi
 - F5. `Transport.Proxy` is nil (environment proxies ignored). Timeouts: dial 5 s, TLS 5 s, response headers 10 s, total 25 s.
 
 **Response scrubbing**
-- R1. Every secret value used in the request is replaced in response headers and body with `[REDACTED:VALET]`, including its base64 and URL-encoded forms.
+- R1. Every secret value used in the request is replaced in response headers and body with `[REDACTED:VALET]`, including its base64, hex, JSON, HTML and URL-encoded forms, also when it was encoded up to three times.
 - R2. Known token patterns are also redacted: `ghp_`, `gho_`, `ghu_`, `ghs_`, `github_pat_`, `sk-`, `sk_live_`, `rk_live_`, `xox[abprs]-`, `AKIA[0-9A-Z]{16}`, `-----BEGIN [A-Z ]*PRIVATE KEY-----`.
 - R3. Valet drops the caller's `Accept-Encoding`, so responses are scanned uncompressed. A response that still has a `Content-Encoding` is rejected, not passed through unscanned.
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -48,6 +49,8 @@ type PasskeyList struct {
 }
 
 const passkeysKey = "passkeys"
+
+var errTooMany = problem.New(http.StatusConflict, "too_many_passkeys", "There are 10 passkeys already.")
 
 // Passkey is public data: the private key never leaves the owner's device.
 type Passkey struct {
@@ -195,15 +198,18 @@ func (l *Login) startRegistration(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	code := ""
+	until := l.Now().Add(challengeTime).Unix()
 	if len(creds) == 0 {
-		if code, err = l.checkCode(r.Context(), in.Code); err != nil {
+		c, err := l.checkCode(r.Context(), in.Code)
+		if err != nil {
 			return err
 		}
+		code, until = c.Key, min(until, c.ExpiresAt) // the prompt must not outlive the code
 	} else if err := l.StepUp(r); err != nil {
 		return err
 	}
 	if len(rec.List) >= maxPasskeys {
-		return problem.New(http.StatusConflict, "too_many_passkeys", "There are 10 passkeys already.")
+		return errTooMany
 	}
 
 	s := fromContext(r.Context())
@@ -215,26 +221,26 @@ func (l *Login) startRegistration(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return fmt.Errorf("login: start the registration: %w", err)
 	}
-	return l.answerWithChallenge(w, r, kindRegister, code, options.Response, data)
+	return l.answerWithChallenge(w, r, Challenge{Kind: kindRegister, Code: code, ExpiresAt: until}, options.Response, data)
 }
 
-func (l *Login) checkCode(ctx context.Context, code string) (string, error) {
+func (l *Login) checkCode(ctx context.Context, code string) (EnrollCode, error) {
 	wrong := problem.New(http.StatusForbidden, "enroll_code_required",
 		"The first passkey needs a new code. Run valetctl admin passkey-enroll.")
 	if code == "" {
-		return "", wrong
+		return EnrollCode{}, wrong
 	}
 	c, err := l.Records.Codes.Get(ctx, codeKey(code))
 	if errors.Is(err, table.ErrNotFound) {
-		return "", wrong
+		return EnrollCode{}, wrong
 	}
 	if err != nil {
-		return "", err
+		return EnrollCode{}, err
 	}
 	if l.Now().Unix() >= c.ExpiresAt {
-		return "", wrong
+		return EnrollCode{}, wrong
 	}
-	return c.Key, nil
+	return c, nil
 }
 
 func (l *Login) finishRegistration(w http.ResponseWriter, r *http.Request) error {
@@ -246,7 +252,7 @@ func (l *Login) finishRegistration(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	name := strings.TrimSpace(in.Name)
-	if name == "" || len(name) > 60 || strings.ContainsFunc(name, func(c rune) bool { return c < ' ' }) {
+	if name == "" || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, func(c rune) bool { return c < ' ' }) {
 		return problem.New(http.StatusBadRequest, "invalid_name", "A passkey name has 1 to 60 characters.")
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(in.Credential)
@@ -272,6 +278,10 @@ func (l *Login) finishRegistration(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 
+	if len(rec.List) >= maxPasskeys {
+		return errTooMany
+	}
+
 	s := fromContext(ctx)
 	cred, err := l.webauthn.CreateCredential(passkeyUser{s.GitHubID, s.Login, creds}, data, parsed)
 	if err != nil {
@@ -279,6 +289,11 @@ func (l *Login) finishRegistration(w http.ResponseWriter, r *http.Request) error
 	}
 	if ch.Code != "" { // last, so that a cancelled prompt does not use the code up
 		if err := l.useOnce(ctx, ch.Code); err != nil {
+			return err
+		}
+		// A used ID is remembered for less time than a code is valid. So without
+		// this, a used code would work again after passkey-reset.
+		if err := l.Records.Codes.Delete(ctx, ch.Code); err != nil {
 			return err
 		}
 	}
@@ -313,7 +328,7 @@ func (l *Login) startCheck(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("login: start the passkey check: %w", err)
 	}
-	return l.answerWithChallenge(w, r, kindCheck, "", options.Response, data)
+	return l.answerWithChallenge(w, r, Challenge{Kind: kindCheck, ExpiresAt: l.Now().Add(challengeTime).Unix()}, options.Response, data)
 }
 
 func (l *Login) finishCheck(w http.ResponseWriter, r *http.Request) error {
@@ -363,22 +378,19 @@ func (l *Login) finishCheck(w http.ResponseWriter, r *http.Request) error {
 	if err := l.Sessions.Set(ctx, s.Key, "passkey_at", l.Now()); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 	return nil
 }
 
 // answerWithChallenge stores what finish needs and sends the options to the
 // browser. The challenge belongs to this session only.
-func (l *Login) answerWithChallenge(w http.ResponseWriter, r *http.Request, kind, code string, options any, data *webauthn.SessionData) error {
+func (l *Login) answerWithChallenge(w http.ResponseWriter, r *http.Request, ch Challenge, options any, data *webauthn.SessionData) error {
 	raw, err := jsonv1.Marshal(data)
 	if err != nil {
 		return err
 	}
-	err = l.Records.Challenges.Put(r.Context(), Challenge{
-		Key: "challenge#" + data.Challenge, Session: fromContext(r.Context()).Key, Kind: kind, Code: code, Data: raw,
-		ExpiresAt: l.Now().Add(challengeTime).Unix(),
-	})
-	if err != nil {
+	ch.Key, ch.Session, ch.Data = "challenge#"+data.Challenge, fromContext(r.Context()).Key, raw
+	if err := l.Records.Challenges.Put(r.Context(), ch); err != nil {
 		return err
 	}
 	body, err := jsonv1.Marshal(options)
@@ -448,12 +460,26 @@ func (l *Login) newCode(w http.ResponseWriter, r *http.Request) error {
 	}{code, until, l.Dashboard.String()})
 }
 
-// reset forgets every passkey, for an owner who has lost theirs.
+// reset forgets every passkey, for an owner who has lost theirs. The empty record
+// stays, because its revision goes on. Without it, a check that is still running
+// could write an old passkey back over the new ones.
 func (l *Login) reset(w http.ResponseWriter, r *http.Request) error {
-	if err := l.Records.Passkeys.Delete(r.Context(), passkeysKey); err != nil {
-		return err
+	for {
+		rec, err := l.Records.Passkeys.Get(r.Context(), passkeysKey)
+		if errors.Is(err, table.ErrNotFound) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		rec.List = nil
+		if err := l.Records.Passkeys.Put(r.Context(), rec); err == nil {
+			break
+		} else if !errors.Is(err, table.ErrConflict) {
+			return err
+		}
 	}
 	l.Log.Warn("all passkeys were removed")
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 	return nil
 }

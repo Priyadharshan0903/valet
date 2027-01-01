@@ -5,6 +5,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/Priyadharshan0903/valet/internal/approval"
 )
 
 // Terraform creates the tables from infra/tables.json, so that file must agree
@@ -40,5 +42,9 @@ func TestTerraformHasTheSameTables(t *testing.T) {
 		if len(got.Actions) == 0 || slices.Contains(got.Actions, "*") {
 			t.Errorf("%s: actions = %v, want the few that the code needs", want.Name, got.Actions)
 		}
+	}
+	// DynamoDB Local checks no permissions, so a missing one shows only on AWS.
+	if got := infra[approval.Table.Name].Actions; !slices.Contains(got, "DeleteItem") {
+		t.Errorf("%s: actions = %v, but a failed Create deletes its approval", approval.Table.Name, got)
 	}
 }

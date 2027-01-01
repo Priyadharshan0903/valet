@@ -110,13 +110,25 @@ func matchAny(routes []string, method, path string) bool {
 
 // matchApproval is looser than matchAny on purpose. A missed allow rule only
 // blocks a request, but a missed approval rule would let a risky one through.
-// Many APIs ignore case and a trailing slash, so those must not hide a route.
+// Many APIs ignore case, a trailing slash and what sameRoute allows, so those must
+// not hide a route.
 func matchApproval(routes []string, method, path string) bool {
 	trim := func(p string) string { return "/" + strings.Trim(p, "/") }
 	return slices.ContainsFunc(routes, func(route string) bool {
 		m, pattern, _ := strings.Cut(route, " ")
-		return strings.EqualFold(m, method) && matchPath(trim(pattern), trim(path), strings.EqualFold)
+		return strings.EqualFold(m, method) && matchPath(trim(pattern), trim(path), sameRoute)
 	})
+}
+
+// sameRoute reports whether a server may read the segment got as want. Java servers
+// drop ";x=1" from "keys;x=1", Rails takes "keys.json" for "keys", and Windows
+// ignores spaces and dots at the end.
+func sameRoute(want, got string) bool {
+	if strings.EqualFold(want, got) {
+		return true
+	}
+	n := len(want)
+	return n > 0 && len(got) > n && strings.EqualFold(want, got[:n]) && strings.IndexByte(";. ", got[n]) >= 0
 }
 
 // matchPath compares decoded segments, so /%75ser and /user are the same.

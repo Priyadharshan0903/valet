@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -35,7 +36,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	s, clock := newSecrets(t, store)
 	v1, v2 := []byte("ghp_TESTONLY1111"), []byte("ghp_TESTONLY2222")
 
-	meta, created, err := s.Set(ctx, "GITHUB_TOKEN", v1, githubPolicy(t))
+	meta, created, err := s.Set(ctx, "GITHUB_TOKEN", v1, githubPolicy(t), AnyRevision)
 	if err != nil || !created {
 		t.Fatalf("Set: created = %v, err = %v", created, err)
 	}
@@ -44,7 +45,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	}
 
 	clock.t = clock.t.Add(time.Hour)
-	meta, created, err = s.Set(ctx, "GITHUB_TOKEN", v2, nil)
+	meta, created, err = s.Set(ctx, "GITHUB_TOKEN", v2, nil, AnyRevision)
 	if err != nil || created {
 		t.Fatalf("rotate: created = %v, err = %v", created, err)
 	}
@@ -86,7 +87,7 @@ func testRotation(t *testing.T, store SecretStore) {
 	}
 
 	// The record load returned can still be changed and saved.
-	if _, err := s.SetPolicy(ctx, "GITHUB_TOKEN", *githubPolicy(t)); err != nil {
+	if _, err := s.SetPolicy(ctx, "GITHUB_TOKEN", *githubPolicy(t), AnyRevision); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -94,16 +95,16 @@ func testRotation(t *testing.T, store SecretStore) {
 func TestSecretsSetRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newSecrets(t, NewMemStore())
-	if _, _, err := s.Set(ctx, "A", []byte("value"), nil); !errors.Is(err, ErrPolicyRequired) {
+	if _, _, err := s.Set(ctx, "A", []byte("value"), nil, AnyRevision); !errors.Is(err, ErrPolicyRequired) {
 		t.Errorf("new secret without a policy: err = %v", err)
 	}
-	if _, _, err := s.Set(ctx, "A", make([]byte, MaxValueSize+1), githubPolicy(t)); !errors.Is(err, ErrValueTooLarge) {
+	if _, _, err := s.Set(ctx, "A", make([]byte, MaxValueSize+1), githubPolicy(t), AnyRevision); !errors.Is(err, ErrValueTooLarge) {
 		t.Errorf("large value: err = %v", err)
 	}
-	if _, _, err := s.Set(ctx, "A", nil, githubPolicy(t)); err == nil {
+	if _, _, err := s.Set(ctx, "A", nil, githubPolicy(t), AnyRevision); err == nil {
 		t.Error("an empty value was accepted")
 	}
-	if _, err := s.SetPolicy(ctx, "MISSING", *githubPolicy(t)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetPolicy(ctx, "MISSING", *githubPolicy(t), AnyRevision); !errors.Is(err, ErrNotFound) {
 		t.Errorf("policy of a missing secret: err = %v", err)
 	}
 }
@@ -173,4 +174,124 @@ func TestPolicyChecked(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A change that is based on an older look at the secret must not undo what
+// happened since.
+func TestSecretsRevision(t *testing.T) {
+	ctx := context.Background()
+	s, clock := newSecrets(t, NewMemStore())
+	value := []byte("ghp_TESTONLY0001")
+	seen, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0); !errors.Is(err, ErrExists) {
+		t.Errorf("creating a secret that exists: err = %v, want ErrExists", err)
+	}
+
+	now, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("rotating with an old revision: err = %v, want ErrConflict", err)
+	}
+	if _, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("changing the policy with an old revision: err = %v, want ErrConflict", err)
+	}
+	if list, err := s.List(ctx); err != nil || list[0].Revision != now.Revision {
+		t.Errorf("List says %+v, want revision %d (err %v)", list, now.Revision, err)
+	}
+	if _, _, err := s.Set(ctx, "A", value, nil, now.Revision); err != nil {
+		t.Errorf("rotating with the current revision: %v", err)
+	}
+	if _, _, err := s.Set(ctx, "B", value, githubPolicy(t), 1); !errors.Is(err, ErrConflict) {
+		t.Errorf("rotating a secret that is gone: err = %v, want ErrConflict", err)
+	}
+
+	// The same name again is another secret, and an old page must not change it.
+	if err := s.Delete(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = clock.t.Add(time.Minute)
+	if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetPolicy(ctx, "A", *githubPolicy(t), seen.Revision); !errors.Is(err, ErrConflict) {
+		t.Errorf("changing the policy of a secret that was created again: err = %v, want ErrConflict", err)
+	}
+}
+
+// Dropping the previous version after 24 h is not a change by someone else, so it
+// must not make the owner's next change fail.
+func TestSecretsChangeADayAfterARotation(t *testing.T) {
+	value := []byte("ghp_TESTONLY0001")
+	for what, change := range map[string]func(*Secrets, int) error{
+		"rotate": func(s *Secrets, revision int) error {
+			_, _, err := s.Set(context.Background(), "A", value, githubPolicy(t), revision)
+			return err
+		},
+		"policy": func(s *Secrets, revision int) error {
+			_, err := s.SetPolicy(context.Background(), "A", *githubPolicy(t), revision)
+			return err
+		},
+	} {
+		// A request can use the secret after the owner has loaded the page.
+		for _, used := range []bool{false, true} {
+			testStores(t, func(t *testing.T, store SecretStore) {
+				ctx := context.Background()
+				s, clock := newSecrets(t, store)
+				for range 2 {
+					if _, _, err := s.Set(ctx, "A", value, githubPolicy(t), AnyRevision); err != nil {
+						t.Fatal(err)
+					}
+				}
+				clock.t = clock.t.Add(PreviousTTL)
+				list, err := s.List(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if used {
+					if rec, err := s.load(ctx, "A"); err != nil || rec.Previous != nil {
+						t.Fatalf("load: previous version %v, err %v", rec.Previous != nil, err)
+					}
+				}
+				if err := change(s, list[0].Revision); err != nil {
+					t.Fatalf("%s, used %v: nobody else changed the secret, but: %v", what, used, err)
+				}
+				rec, err := store.Get(ctx, "A")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if what == "policy" && rec.Previous != nil {
+					t.Error("the previous version is still stored after 24 h")
+				}
+			})
+		}
+	}
+}
+
+// Requests that arrive together after 24 h all want to drop the previous version.
+// One of them does it, and none of them may fail.
+func TestSecretsDropThePreviousVersionTogether(t *testing.T) {
+	testStores(t, func(t *testing.T, store SecretStore) {
+		ctx := context.Background()
+		s, clock := newSecrets(t, store)
+		for range 2 {
+			if _, _, err := s.Set(ctx, "A", []byte("ghp_TESTONLY0001"), githubPolicy(t), AnyRevision); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clock.t = clock.t.Add(PreviousTTL)
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				if rec, err := s.load(ctx, "A"); err != nil || rec.Previous != nil {
+					t.Errorf("load: previous version %v, err %v", rec.Previous != nil, err)
+				}
+			})
+		}
+		wg.Wait()
+	})
 }

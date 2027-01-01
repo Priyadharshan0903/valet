@@ -131,14 +131,27 @@ func (t *Transport) dial(ctx context.Context, network, addr string) (net.Conn, e
 		}
 	}
 	var errs []error
-	for _, ip := range ips {
-		conn, err := t.cfg.Dial(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+	for i, ip := range ips {
+		conn, err := t.dialOne(ctx, network, net.JoinHostPort(ip.Unmap().String(), port), len(ips)-i)
 		if err == nil {
 			return conn, nil
 		}
 		errs = append(errs, err)
 	}
 	return nil, fmt.Errorf("ssrf: connect to %s: %w", host, errors.Join(errs...))
+}
+
+// dialOne gives one of the addresses that are left its share of the time. An
+// address that never answers, such as IPv6 on a broken network, must not use up
+// the time of the one that would work.
+func (t *Transport) dialOne(ctx context.Context, network, addr string, left int) (net.Conn, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		share := max(time.Until(deadline)/time.Duration(left), time.Second)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, share)
+		defer cancel()
+	}
+	return t.cfg.Dial(ctx, network, addr)
 }
 
 func notAllowed(detail string) error {

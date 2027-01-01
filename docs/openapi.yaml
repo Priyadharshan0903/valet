@@ -335,6 +335,7 @@ paths:
               properties:
                 value: {type: string, writeOnly: true, description: At most 64 KB. It never comes back.}
                 policy: {$ref: "#/components/schemas/Policy", description: Required for a new secret. Without it, a rotation keeps the old policy.}
+                revision: {$ref: "#/components/schemas/Revision"}
       responses:
         "200":
           description: Rotated.
@@ -373,7 +374,12 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/Policy"}
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/Policy"}
+                - type: object
+                  properties:
+                    revision: {$ref: "#/components/schemas/Revision"}
       responses:
         "200":
           description: Replaced.
@@ -430,7 +436,8 @@ paths:
       tags: [owner]
       summary: Replace what a client may use
       description: |
-        A wider scope needs a passkey check, a narrower one does not. An empty list of
+        A wider scope needs a passkey check, a narrower one does not. A new route
+        counts as wider, even if a `*` in an old one covered it. An empty list of
         routes means every route, so clearing the list counts as wider.
       security:
         - session: []
@@ -770,10 +777,16 @@ components:
         allowed_in: {type: array, items: {enum: [headers, query, body]}, default: [headers]}
         approval_routes: {type: array, items: {type: string}, description: Routes that wait for the owner}
 
+    Revision:
+      type: integer
+      minimum: 0
+      description: "What your change is based on, or 0 for a new secret. If the secret has changed since, the answer is 409. Without it there is no check."
+
     Secret:
       type: object
       properties:
         name: {type: string}
+        revision: {type: integer, description: Goes up with every change.}
         fingerprint: {type: string, description: "The last 4 characters, or nothing for a value under 12 characters"}
         version: {type: integer}
         policy: {$ref: "#/components/schemas/Policy"}
@@ -820,10 +833,10 @@ components:
         path: {type: string}
         query: {type: string}
         headers: {type: string, description: "One `Name: value` per line. Empty once decided."}
-        headers_cut: {type: boolean}
+        headers_cut: {type: boolean, description: Something is cut or masked.}
         body: {type: string, description: The first 2 KB. Empty once decided.}
         body_size: {type: integer, description: Size of the whole body in bytes}
-        body_cut: {type: boolean}
+        body_cut: {type: boolean, description: Something is cut or masked.}
         status: {enum: [pending, approved, denied, used, expired]}
         created_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}

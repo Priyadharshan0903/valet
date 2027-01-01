@@ -180,6 +180,28 @@ func TestCatalogHostWithoutPlaceholderIsCalledDirectly(t *testing.T) {
 	}
 }
 
+// Small things that a tool may rely on, and one that it must be able to trust.
+func TestDirectRequestsAreNotChanged(t *testing.T) {
+	f := newFixture(t)
+	f.realHandler = func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Valet-Error", "fake") }
+	r, err := http.NewRequest("GET", "https://example.com/?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Host = "EXAMPLE.com:443"
+	resp, err := f.client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Valet-Error") != "" {
+		t.Errorf("the command got %d %v", resp.StatusCode, resp.Header)
+	}
+	if got := f.realCalls[0].RequestURI; got != "/?" {
+		t.Errorf("the host saw %q, want /?", got)
+	}
+}
+
 // E6: a refusal or an outage reaches the command as an error. The destination
 // is never called instead.
 func TestNeverFallsBackToTheDestination(t *testing.T) {

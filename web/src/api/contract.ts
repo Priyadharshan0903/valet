@@ -25,7 +25,7 @@ const example = <M extends Method>(method: M, args: Parameters<AdminApi[M]>, ans
 const when = "2026-01-02T03:04:05Z";
 const session: Session & { csrf_token: string } = { github_login: "octocat", github_id: 1, csrf_token: "TESTONLY" };
 const policy: SecretPolicy = { allowed_hosts: ["api.github.com"], allowed_routes: ["GET /user"], allowed_in: ["headers"], approval_routes: [] };
-const secret: SecretMeta = { name: "GITHUB_TOKEN", fingerprint: "TEST", version: 1, policy, created_at: when, rotated_at: null, last_used_at: null };
+const secret: SecretMeta = { name: "GITHUB_TOKEN", fingerprint: "TEST", revision: 1, version: 1, policy, created_at: when, rotated_at: null, last_used_at: null };
 const scope = { secrets: ["GITHUB_TOKEN"], routes: ["GET /user"], rate_limit_per_min: 60 };
 // The key of RFC 8037, appendix A. Its thumbprint decides the client's ID.
 const jwk = { kty: "OKP", crv: "Ed25519", x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" } as const;
@@ -54,7 +54,7 @@ const examples = {
   listPasskeys: example("listPasskeys", [], [{ ...added, last_used_at: when }]),
   putSecret: example("putSecret", [{ name: secret.name, value: "ghp_TESTONLY", policy }], secret),
   rotateSecret: example("rotateSecret", [secret.name, "ghp_TESTONLY2"], { ...secret, rotated_at: when }),
-  updatePolicy: example("updatePolicy", [secret.name, policy], secret),
+  updatePolicy: example("updatePolicy", [secret.name, policy, 2], secret),
   listSecrets: example("listSecrets", [], [secret]),
   createClient: example("createClient", [{ name: client.name, public_jwk: jwk, scope }], client),
   updateScope: example("updateScope", [client.client_id, scope], client),

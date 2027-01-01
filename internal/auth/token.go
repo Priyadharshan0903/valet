@@ -148,8 +148,8 @@ func (t *Tokens) verifyAssertion(ctx context.Context, raw string) (clients.Clien
 	// The ID is needed to find the key that checks the signature. Nothing else is
 	// trusted until then.
 	var hint jwt.Claims
-	if err := tok.UnsafeClaimsWithoutVerification(&hint); err != nil || hint.Subject == "" {
-		return refuse("no subject")
+	if err := tok.UnsafeClaimsWithoutVerification(&hint); err != nil || hint.Subject == "" || len(hint.Subject) > 128 {
+		return refuse("no usable subject")
 	}
 	c, err := t.clients.Get(ctx, hint.Subject)
 	if errors.Is(err, clients.ErrNotFound) {

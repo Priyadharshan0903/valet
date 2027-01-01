@@ -28,7 +28,8 @@ type KeyProvider interface {
 //
 // Put saves rec only if the stored record still has rec.Revision, and returns
 // ErrConflict otherwise. Revision 0 means the secret must not exist yet. So two
-// changes at the same moment cannot silently undo each other.
+// changes at the same moment cannot silently undo each other, not even if one
+// deletes the secret and creates it again.
 type SecretStore interface {
 	Put(ctx context.Context, rec SecretRecord) error
 	Get(ctx context.Context, name string) (SecretRecord, error)
@@ -38,6 +39,11 @@ type SecretStore interface {
 	// Touch sets LastUsedAt and nothing else. It does not change the revision,
 	// so using a secret never makes an edit by the owner fail.
 	Touch(ctx context.Context, name string, usedAt time.Time) error
+
+	// DropPrevious removes the previous version, and nothing else, from a secret
+	// that was last rotated at rotatedAt. If that has changed, or the secret is
+	// gone, it does nothing. It keeps the revision for the same reason as Touch.
+	DropPrevious(ctx context.Context, name string, rotatedAt time.Time) error
 }
 
 // Sealed is one encrypted version of a value. It never holds plaintext.
@@ -58,7 +64,7 @@ type Policy struct {
 
 type SecretRecord struct {
 	Name        string
-	Revision    int // goes up by one on every Put
+	Revision    int // see nextRevision
 	Current     Sealed
 	Previous    *Sealed // kept for 24 hours after a rotation
 	Fingerprint string  // last 4 characters, for display
@@ -68,9 +74,20 @@ type SecretRecord struct {
 	LastUsedAt  time.Time
 }
 
+// nextRevision is the revision of r once it is saved. It goes up by one each time.
+// A new secret starts at its time of creation, so it never repeats a revision of a
+// deleted secret with the same name.
+func (r SecretRecord) nextRevision() int {
+	if r.Revision == 0 {
+		return max(1, int(r.CreatedAt.UnixMilli()))
+	}
+	return r.Revision + 1
+}
+
 // SecretMeta is the public view of a secret: no value fields.
 type SecretMeta struct {
 	Name        string
+	Revision    int
 	Version     int
 	Fingerprint string
 	Policy      Policy
@@ -82,6 +99,7 @@ type SecretMeta struct {
 func (r SecretRecord) Meta() SecretMeta {
 	return SecretMeta{
 		Name:        r.Name,
+		Revision:    r.Revision,
 		Version:     r.Current.Version,
 		Fingerprint: r.Fingerprint,
 		Policy:      r.Policy.clone(),

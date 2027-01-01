@@ -63,14 +63,14 @@ type secretItem struct {
 
 // listProjection leaves out every sealed attribute, so List cannot fetch
 // ciphertext. Most of these names are DynamoDB reserved words, hence the "#".
-const listProjection = "#name, #version, #fingerprint, #policy, #created_at, #rotated_at, #last_used_at"
+const listProjection = "#name, #revision, #version, #fingerprint, #policy, #created_at, #rotated_at, #last_used_at"
 
 func (s *DynamoStore) Put(ctx context.Context, rec SecretRecord) error {
 	if rec.Name == "" {
 		return errors.New("vault: secret name is empty")
 	}
 	it := toItem(rec)
-	it.Revision++
+	it.Revision = rec.nextRevision()
 	item, err := attributevalue.MarshalMap(it)
 	if err != nil {
 		return fmt.Errorf("vault: encode secret %s: %w", rec.Name, err)
@@ -127,7 +127,7 @@ func (s *DynamoStore) List(ctx context.Context) ([]SecretMeta, error) {
 		ConsistentRead:       aws.Bool(true),
 		ProjectionExpression: aws.String(listProjection),
 		ExpressionAttributeNames: map[string]string{
-			"#name": "name", "#version": "version", "#fingerprint": "fingerprint", "#policy": "policy",
+			"#name": "name", "#revision": "revision", "#version": "version", "#fingerprint": "fingerprint", "#policy": "policy",
 			"#created_at": "created_at", "#rotated_at": "rotated_at", "#last_used_at": "last_used_at",
 		},
 	})
@@ -185,6 +185,27 @@ func (s *DynamoStore) Touch(ctx context.Context, name string, usedAt time.Time) 
 	}
 	if err != nil {
 		return fmt.Errorf("vault: touch secret %s: %w", name, err)
+	}
+	return nil
+}
+
+func (s *DynamoStore) DropPrevious(ctx context.Context, name string, rotatedAt time.Time) error {
+	at, err := attributevalue.Marshal(rotatedAt)
+	if err != nil {
+		return fmt.Errorf("vault: encode time: %w", err)
+	}
+	_, err = s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 &s.table,
+		Key:                       secretKey(name),
+		UpdateExpression:          aws.String("REMOVE previous_version"),
+		ConditionExpression:       aws.String("rotated_at = :at"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":at": at},
+	})
+	if _, changed := errors.AsType[*types.ConditionalCheckFailedException](err); changed {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("vault: drop the previous version of %s: %w", name, err)
 	}
 	return nil
 }

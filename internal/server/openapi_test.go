@@ -266,7 +266,7 @@ func TestOpenAPISchemas(t *testing.T) {
 		}
 	}
 	for name := range schemas {
-		if _, ok := fields[name]; !ok && !slices.Contains([]string{"Health", "EnrollCode", "PublicJwk"}, name) {
+		if _, ok := fields[name]; !ok && !slices.Contains([]string{"Health", "EnrollCode", "PublicJwk", "Revision"}, name) {
 			t.Errorf("the schema %s is not checked", name)
 		}
 	}

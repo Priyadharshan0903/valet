@@ -109,6 +109,27 @@ func TestSecretCommands(t *testing.T) {
 	wantContains(t, f.mustRun("", "secret", "list"), "No secrets yet")
 }
 
+// The prompt can stay open for minutes. A stricter policy that is saved meanwhile
+// must not be undone by the value that comes after it.
+func TestSecretSetKeepsANewerPolicy(t *testing.T) {
+	f := newFixture(t)
+	f.mustRun(fakeValue, "secret", "set", "GITHUB_TOKEN", "--host", "api.github.com")
+	var stderr bytes.Buffer
+	c := &cli{
+		stdout: &stderr, stderr: &stderr,
+		getenv: func(k string) string { return map[string]string{"VALET_URL": f.url}[k] },
+		readHidden: func(context.Context) ([]byte, error) {
+			f.mustRun("", "secret", "policy", "GITHUB_TOKEN", "--route", "GET /user")
+			return []byte(fakeValue), nil
+		},
+	}
+	if code := c.run(t.Context(), []string{"secret", "set", "GITHUB_TOKEN", "--host", "api.github.com"}); code != 1 {
+		t.Errorf("exit %d, want 1: %s", code, stderr.String())
+	}
+	wantContains(t, stderr.String(), "changed since")
+	wantContains(t, f.mustRun("", "secret", "policy", "GITHUB_TOKEN"), "GET /user")
+}
+
 // S1 and S4: no command, good or bad, prints the value, and none accepts it as
 // an argument.
 func TestValueNeverAppears(t *testing.T) {
@@ -164,7 +185,7 @@ func TestReadValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := (&cli{stdin: strings.NewReader(tt.stdin)}).readValue("A")
+			got, err := (&cli{stdin: strings.NewReader(tt.stdin)}).readValue(t.Context(), "A")
 			if err != nil || string(got) != tt.want {
 				t.Fatalf("got %q, err %v; want %q", got, err, tt.want)
 			}
@@ -175,9 +196,9 @@ func TestReadValue(t *testing.T) {
 	var prompt bytes.Buffer
 	c := &cli{
 		stdin: strings.NewReader("wrong"), stderr: &prompt,
-		readHidden: func() ([]byte, error) { return []byte(fakeValue), nil },
+		readHidden: func(context.Context) ([]byte, error) { return []byte(fakeValue), nil },
 	}
-	got, err := c.readValue("GITHUB_TOKEN")
+	got, err := c.readValue(t.Context(), "GITHUB_TOKEN")
 	if err != nil || string(got) != fakeValue {
 		t.Fatalf("got %q, err %v", got, err)
 	}

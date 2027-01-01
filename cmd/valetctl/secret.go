@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -26,6 +25,7 @@ type secretPolicy struct {
 type secretMeta struct {
 	Name        string       `json:"name"`
 	Fingerprint string       `json:"fingerprint"`
+	Revision    int          `json:"revision"`
 	Version     int          `json:"version"`
 	Policy      secretPolicy `json:"policy"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -122,6 +122,7 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 	// Rotating with flags changes only the parts that were named, like
 	// "secret policy". Otherwise "--host" alone would drop the route rules.
 	var policy *secretPolicy
+	var revision *int
 	if pf.given() {
 		old, _, err := c.findSecret(ctx, name)
 		if err != nil {
@@ -129,14 +130,17 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 		}
 		p := pf.apply(old.Policy)
 		policy = &p
+		// The prompt can wait for minutes. If the policy changes meanwhile, storing
+		// the one from before would undo that.
+		revision = &old.Revision
 	}
-	value, err := c.readValue(name)
+	value, err := c.readValue(ctx, name)
 	defer func() { vault.Zero(value) }()
 	if err != nil {
 		return err
 	}
 
-	body, err := setBody(value, policy)
+	body, err := setBody(value, policy, revision)
 	defer func() { vault.Zero(body) }()
 	if err != nil {
 		return err
@@ -155,7 +159,7 @@ func (c *cli) secretSet(ctx context.Context, args []string) error {
 
 // setBody builds the JSON by hand, so the value never becomes a Go string,
 // which could not be zeroed (S5).
-func setBody(value []byte, policy *secretPolicy) ([]byte, error) {
+func setBody(value []byte, policy *secretPolicy, revision *int) ([]byte, error) {
 	body, err := jsontext.AppendQuote(append(make([]byte, 0, 6*len(value)+1024), `{"value":`...), value)
 	if err != nil {
 		return body, errors.New("the value is not valid UTF-8 text")
@@ -167,31 +171,10 @@ func setBody(value []byte, policy *secretPolicy) ([]byte, error) {
 		}
 		body = append(append(body, `,"policy":`...), p...)
 	}
+	if revision != nil {
+		body = strconv.AppendInt(append(body, `,"revision":`...), int64(*revision), 10)
+	}
 	return append(body, '}'), nil
-}
-
-// readValue reads a secret from a hidden prompt, or from stdin when piped (S4).
-func (c *cli) readValue(name string) ([]byte, error) {
-	var value []byte
-	var err error
-	if c.readHidden != nil {
-		fmt.Fprintf(c.stderr, "Value for %s (hidden): ", name)
-		value, err = c.readHidden()
-		fmt.Fprintln(c.stderr)
-	} else {
-		value, err = io.ReadAll(io.LimitReader(c.stdin, vault.MaxValueSize+3))
-	}
-	if err != nil {
-		return value, fmt.Errorf("read the value: %w", err)
-	}
-	value = bytes.TrimSuffix(bytes.TrimSuffix(value, []byte("\n")), []byte("\r"))
-	switch {
-	case len(value) == 0:
-		return value, errors.New("the value is empty")
-	case len(value) > vault.MaxValueSize:
-		return value, errors.New("the value must be at most 64 KB")
-	}
-	return value, nil
 }
 
 func (c *cli) secretList(ctx context.Context, args []string) error {
@@ -241,7 +224,10 @@ func (c *cli) secretPolicy(ctx context.Context, args []string) error {
 		return fmt.Errorf("there is no secret named %s", name)
 	}
 	if pf.given() {
-		body, err := json.Marshal(pf.apply(m.Policy))
+		body, err := json.Marshal(struct {
+			secretPolicy
+			Revision int `json:"revision"`
+		}{pf.apply(m.Policy), m.Revision})
 		if err != nil {
 			return err
 		}
@@ -283,7 +269,7 @@ func (c *cli) secretDelete(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*yes && !c.confirm("Delete "+name+"? This cannot be undone.") {
+	if !*yes && !c.confirm(ctx, "Delete "+name+"? This cannot be undone.") {
 		return errors.New("not deleted")
 	}
 	if err := client.call(ctx, "DELETE", "/secrets/"+name, nil, nil); err != nil {

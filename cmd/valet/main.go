@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -122,13 +121,11 @@ func ntfyTopic(cfg config.Config) func(context.Context) (string, error) {
 	return parameter(cfg.NtfyURL, cfg.NtfyURLParam)
 }
 
-// parameter returns value, or else reads name from Parameter Store at the first
-// call and keeps it.
+// parameter returns value, or else reads name from Parameter Store. It reads it
+// each time, because a kept copy would go on after the owner changed it. Logins and
+// alerts are rare.
 func parameter(value, name string) func(context.Context) (string, error) {
-	var mu sync.Mutex
 	return func(ctx context.Context) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
 		if value != "" {
 			return value, nil
 		}
@@ -140,8 +137,7 @@ func parameter(value, name string) func(context.Context) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("read %s from Parameter Store: %w", name, err)
 		}
-		value = strings.TrimSpace(aws.ToString(out.Parameter.Value))
-		return value, nil
+		return strings.TrimSpace(aws.ToString(out.Parameter.Value)), nil
 	}
 }
 

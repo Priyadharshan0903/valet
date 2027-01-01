@@ -40,11 +40,11 @@ func (h *Handler) approve(ctx context.Context, c *call, out *outbound, ids []str
 	mask := newRedactor(nil).string
 	query := ""
 	if u, err := url.Parse(out.URL); err == nil {
-		query = approval.Visible(mask(u.RawQuery))
+		query = approval.PreviewQuery(u.RawQuery, mask)
 	}
 	a, err := h.Approvals.Create(ctx, approval.Approval{
 		ClientID: c.client.ID, ClientName: c.client.Name, RequestHash: req.Hash(), SecretNames: req.SecretNames,
-		Method: out.method, Host: out.host, Path: c.entry.Path, Query: query,
+		Method: out.method, Host: out.host, Path: approval.PreviewPath(out.path, Redacted, mask), Query: query,
 		Headers: approval.NewHeaderPreview(out.Headers, mask), Body: approval.NewPreview(out.Body, mask),
 	})
 	if err != nil {

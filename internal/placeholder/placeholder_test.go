@@ -77,6 +77,7 @@ func TestFindRefusesForbiddenPlaces(t *testing.T) {
 		{"encoded path", Request{URL: "https://x.com/" + enc + "?q=1"}, "path"},
 		{"fragment", Request{URL: "https://x.com/#{{secret:A}}"}, "URL fragment"},
 		{"header name", Request{Headers: map[string]string{"X-{{secret:A}}": "1"}}, "header name"},
+		{"encoded header name", Request{Headers: map[string]string{"X-" + enc: "1"}}, "header name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,6 +131,22 @@ func TestFillRefusesUnsafeHeaderValues(t *testing.T) {
 		if _, err := Fill(Request{Body: []byte("{{secret:A}}")}, values); err != nil {
 			t.Fatalf("body: %v", err)
 		}
+	}
+}
+
+func TestFillLimitsTheSize(t *testing.T) {
+	big := map[string][]byte{"A": bytes.Repeat([]byte("a"), vault.MaxValueSize)}
+	for name, r := range map[string]Request{
+		"body":   {Body: []byte(strings.Repeat("{{secret:A}}", 65))},
+		"header": {Headers: map[string]string{"X": strings.Repeat("{{secret:A}}", 65)}},
+		"query":  {URL: "https://x.com/?k=" + strings.Repeat("{{secret:A}}", 22)}, // three bytes for one
+	} {
+		if _, err := Fill(r, big); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: err = %v, want ErrTooLarge", name, err)
+		}
+	}
+	if _, err := Fill(Request{Body: []byte(strings.Repeat("{{secret:A}}", 63))}, big); err != nil {
+		t.Errorf("under the limit: %v", err)
 	}
 }
 

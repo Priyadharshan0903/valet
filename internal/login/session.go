@@ -149,7 +149,7 @@ func (l *Login) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, l.cookie(sessionCookie, "", -1, http.SameSiteStrictMode))
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 }
 
 const (

@@ -101,8 +101,9 @@ flowchart LR
 
 `valetctl run` starts a small proxy on your machine and points the command at it.
 Requests with a placeholder go to Valet. Valet checks the client and the policy,
-decrypts the real key with KMS, sends the request on and scrubs the answer. All other
-traffic goes straight to where it was going, and nothing reads it.
+decrypts the real key with KMS, sends the request on and scrubs the answer. Every other
+request goes straight to where it was going. If its host is in none of your policies,
+it stays encrypted and the helper cannot read it.
 
 | Read more | |
 |---|---|
@@ -147,6 +148,7 @@ valetctl secret set GITHUB_TOKEN --host api.github.com   # asks for the value, h
 valetctl secret list                                     # never shows a value
 valetctl secret policy GITHUB_TOKEN --route "GET /user"  # limit it to one route
 valetctl secret set GITHUB_TOKEN                         # rotate it, same policy
+valetctl secret set DEPLOY_KEY --host api.example.com < key.pem   # a value with several lines
 valetctl secret delete GITHUB_TOKEN
 ```
 
@@ -192,6 +194,9 @@ An error from Valet reaches the command as a normal HTTP error with a
 
 **Known limits**
 
+- A real key that is still exported in your shell is not passed on, but the command
+  can read it from the process that started it. `valetctl run` warns you: `unset` it
+  first, and take it out of files such as `~/.zshrc`.
 - Tools that ignore `HTTPS_PROXY` or the certificate variables do not work. Go
   programs on macOS, such as `gh`, may use the system keychain instead of
   `SSL_CERT_FILE`.
@@ -241,7 +246,8 @@ yourself.
 
 ### See what happened
 
-Every request through Valet leaves one entry, allowed or not:
+Every request that a client sends through Valet leaves one entry, allowed or not.
+Callers that Valet does not know appear only in its own log:
 
 ```sh
 valetctl audit tail
@@ -281,8 +287,8 @@ npm run dev    # http://localhost:5173, mock API by default
 To sign in with GitHub and see a real Valet, follow
 [`web/README.md`](web/README.md).
 
-You can look at everything and revoke a client with just your login. Every other
-change needs a passkey check from the last 5 minutes. For your first passkey, get
+With just your login you can look at everything, revoke a client and take away some
+of what it may use. Every other change needs a passkey check from the last 5 minutes. For your first passkey, get
 a code and paste it when the dashboard asks for it:
 
 ```sh

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/login/logintest"
+	"github.com/Priyadharshan0903/valet/internal/table"
 )
 
 func newKey(t *testing.T) *logintest.Key { return logintest.NewKey(t, "example.com", dashboard) }
@@ -240,6 +242,70 @@ func TestReset(t *testing.T) {
 	s.want(rec, 204, "")
 	s.want(s.post("/admin/passkeys/check/options", nil), 409, "no_passkey")
 	s.enroll(k, s.code())
+}
+
+// reset runs valetctl admin passkey-reset.
+func (s session) reset() {
+	s.t.Helper()
+	rec := httptest.NewRecorder()
+	s.login.OwnerCLI().ServeHTTP(rec, httptest.NewRequest("DELETE", "/passkeys", nil))
+	s.want(rec, 204, "")
+}
+
+// A check that began before a reset must not write its passkey back later.
+func TestResetKeepsOldPasskeysOut(t *testing.T) {
+	s, lost := newSession(t), newKey(t)
+	s.enroll(lost, s.code())
+	old, _, err := s.login.loadPasskeys(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	s.enroll(newKey(t), s.code())
+	if err := s.login.Records.Passkeys.Put(t.Context(), old); !errors.Is(err, table.ErrConflict) {
+		t.Errorf("the old list could be saved: %v", err)
+	}
+}
+
+func TestEnrollCodeWorksOnceAndForTenMinutes(t *testing.T) {
+	s := newSession(t)
+	code := s.code()
+	s.enroll(newKey(t), code)
+	s.reset()
+	s.now = s.now.Add(enrollTime - time.Minute)
+	s.want(s.post("/admin/passkeys/options", m{"code": code}), 403, "enroll_code_required")
+
+	code = s.code()
+	s.now = s.now.Add(enrollTime - time.Minute)
+	prompt := s.options("/admin/passkeys/options", m{"code": code})
+	s.now = s.now.Add(time.Minute)
+	s.want(s.post("/admin/passkeys", m{"name": "late", "credential": newKey(t).Create(t, prompt)}), 403, "invalid_challenge")
+}
+
+func TestPasskeyLimitAndName(t *testing.T) {
+	s, k := newSession(t), newKey(t)
+	s.enroll(k, s.code())
+	s.want(s.check(k), 204, "")
+	for range maxPasskeys - 2 {
+		s.enroll(newKey(t), "")
+	}
+	// Two prompts are open when there is room for one more passkey.
+	first, second := s.options("/admin/passkeys/options", m{}), s.options("/admin/passkeys/options", m{})
+	name := strings.Repeat("\u754c", 60)
+	s.want(s.post("/admin/passkeys", m{"name": name + "x", "credential": m{}}), 400, "invalid_name")
+	s.want(s.post("/admin/passkeys", m{"name": name, "credential": newKey(t).Create(t, first)}), 201, name)
+	s.want(s.post("/admin/passkeys", m{"name": "one too many", "credential": newKey(t).Create(t, second)}), 409, "too_many_passkeys")
+}
+
+// A prompt that began with a passkey check must not add the first passkey after a
+// reset. That needs a code.
+func TestResetEndsOpenPrompts(t *testing.T) {
+	s, k := newSession(t), newKey(t)
+	s.enroll(k, s.code())
+	s.want(s.check(k), 204, "")
+	open := s.options("/admin/passkeys/options", m{})
+	s.login.OwnerCLI().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("DELETE", "/passkeys", nil))
+	s.want(s.post("/admin/passkeys", m{"name": "thief", "credential": newKey(t).Create(t, open)}), 403, "enroll_code_required")
 }
 
 // The commands of valetctl must not exist under /admin.

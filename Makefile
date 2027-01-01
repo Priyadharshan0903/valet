@@ -9,17 +9,20 @@ DEV_ENV := VALET_ENV=dev VALET_LOCAL=1 VALET_KEY_PROVIDER=local
 
 DYNAMODB_ENDPOINT := http://127.0.0.1:8000
 
-.PHONY: help dev db-up db-down run test test-db test-browser contract cover vet lint vuln build build-lambda release infra-check check
+.PHONY: help dev db-up db-fresh db-down run test test-db test-browser contract cover vet lint vuln build build-lambda release infra-check check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-dev: db-up ## Start DynamoDB Local and run Valet on it
+dev: db-fresh ## Start DynamoDB Local and run Valet on it
 	$(DEV_ENV) VALET_STORE=dynamodb VALET_DYNAMODB_ENDPOINT=$(DYNAMODB_ENDPOINT) go run ./cmd/valet
 
+db-up: ## Start DynamoDB Local on 127.0.0.1:8000, if it is not running
+	docker compose up -d dynamodb
+
 # Without a fixed master key, nothing from an earlier run can be decrypted, not
-# even the token signing key, so start with an empty database.
-db-up: ## Start DynamoDB Local on 127.0.0.1:8000
+# even the token signing key, so "make dev" starts with an empty database.
+db-fresh:
 	docker compose up -d $(if $(VALET_LOCAL_MASTER_KEY),,--force-recreate) dynamodb
 
 db-down: ## Stop DynamoDB Local (its data is in memory and is lost)

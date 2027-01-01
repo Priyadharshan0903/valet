@@ -26,7 +26,7 @@ function takeLoginError(): string | undefined {
   const reason = new URLSearchParams(window.location.search).get("login");
   if (reason === null) return undefined;
   window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  return LOGIN_ERRORS[reason] ?? LOGIN_ERRORS.failed;
+  return Object.hasOwn(LOGIN_ERRORS, reason) ? LOGIN_ERRORS[reason] : LOGIN_ERRORS.failed;
 }
 
 const loginError = takeLoginError();
@@ -43,9 +43,8 @@ export function App() {
   }, []);
 
   const logout = useCallback(async () => {
-    // Without the server's yes the session may still be open, so say so.
-    const error = await api.logout().then(() => undefined, () => "Could not sign out of Valet. Try again.");
-    setAuth({ state: "out", error });
+    await api.logout();
+    setAuth({ state: "out" });
   }, []);
 
   if (auth.state === "loading") return null;

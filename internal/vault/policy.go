@@ -59,7 +59,7 @@ func CheckRoute(route string) error {
 	}
 	_, path, _ := strings.Cut(route, " ")
 	if !NormalPath(path) {
-		return fmt.Errorf(`route %q must not have a ".." segment, a "//" or an encoded slash`, route)
+		return fmt.Errorf(`route %q must not have a ".." segment, a "//" or an encoded slash, dot or control character`, route)
 	}
 	if slices.ContainsFunc(strings.Split(path, "/"), func(s string) bool { return s != "*" && strings.Contains(s, "*") }) {
 		return fmt.Errorf(`route %q: "*" must be a whole path segment`, route)
@@ -69,16 +69,20 @@ func CheckRoute(route string) error {
 
 // NormalPath reports whether an escaped URL path means the same thing to Valet
 // and to the destination. Dot segments, empty segments and encoded slashes,
-// dots and backslashes could slip past a route rule (P5).
+// dots, backslashes and control characters could slip past a route rule (P5). So
+// could the same ones encoded twice, and "..;", which Java servers read as "..".
 func NormalPath(path string) bool {
 	if !strings.HasPrefix(path, "/") || strings.Contains(path, "//") || strings.Contains(path, `\`) {
 		return false
 	}
 	lower := strings.ToLower(path)
-	for _, enc := range []string{"%2f", "%5c", "%2e"} {
+	for _, enc := range []string{"%2f", "%5c", "%2e", "%252f", "%255c", "%252e", "%0", "%1", "%7f"} {
 		if strings.Contains(lower, enc) {
 			return false
 		}
 	}
-	return !slices.ContainsFunc(strings.Split(path, "/"), func(s string) bool { return s == "." || s == ".." })
+	return !slices.ContainsFunc(strings.Split(strings.ReplaceAll(lower, "%3b", ";"), "/"), func(s string) bool {
+		name, _, params := strings.Cut(s, ";")
+		return name == "." || name == ".." || name == "" && params
+	})
 }

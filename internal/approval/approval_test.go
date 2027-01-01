@@ -173,6 +173,19 @@ func TestLimitOfWaitingRequests(t *testing.T) {
 }
 
 // H1: every part of the request counts, and no part can slip into the next one.
+func TestFailedCreateFreesItsPlace(t *testing.T) {
+	db := dynamotest.Client(t)
+	spec := dynamotest.Create(t, db, Table)
+	s := New(table.New[Approval](db, spec), table.New[Open](db, spec), time.Now)
+	for range MaxOpen {
+		tooBig := Approval{ClientID: "cli_a", Body: Preview{Text: strings.Repeat("x", 500<<10)}} // for DynamoDB
+		if _, err := s.Create(ctx, tooBig); err == nil || code(err) != "" {
+			t.Fatalf("err = %v, want one from DynamoDB", err)
+		}
+	}
+	create(t, s, "cli_a")
+}
+
 func TestHash(t *testing.T) {
 	base := func() Request {
 		return Request{ClientID: "c", Method: "POST", URL: "https://example.com/a?b=1", Headers: map[string]string{"A": "1", "B": "2"}, Body: []byte("body"), SecretNames: []string{"X", "Y"}}
@@ -214,7 +227,7 @@ func TestPreview(t *testing.T) {
 	}{
 		"empty":            {nil, Preview{}},
 		"text":             {[]byte("{\n\t\"a\": \"é\"}"), Preview{Text: "{\n\t\"a\": \"é\"}", Size: 13}},
-		"a key":            {[]byte("x TESTONLY-key"), Preview{Text: "x [hidden]", Size: 14}},
+		"a key":            {[]byte("x TESTONLY-key"), Preview{Text: "x [hidden]", Size: 14, Cut: true}},
 		"reversed reading": {[]byte("a\u202eb\x00\r"), Preview{Text: `a\u{202E}b\u{0}\u{D}`, Size: 7}},
 		"not text":         {[]byte{0xff, 0xfe}, Preview{Text: "(not text)", Size: 2, Cut: true}},
 		"long":             {bytes.Repeat([]byte("é"), 3000), Preview{Text: strings.Repeat("é", 1024), Size: 6000, Cut: true}},
@@ -226,6 +239,9 @@ func TestPreview(t *testing.T) {
 	got := NewHeaderPreview(map[string]string{"Stripe-Account": "acct_1", "Authorization": "Bearer {{secret:A}}", "X": "TESTONLY-key"}, mask)
 	if got.Text != "Authorization: Bearer {{secret:A}}\nStripe-Account: acct_1\nX: [hidden]\n" {
 		t.Errorf("headers: %q", got.Text)
+	}
+	if !got.Cut {
+		t.Error("the owner is not told that a header is masked")
 	}
 
 	// A key at the cut must not show its first half.

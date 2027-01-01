@@ -32,7 +32,7 @@ func (h *helper) serveCatalogHost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "invalid_request", "The request target must be a path.")
 		return
 	}
-	if r.Host != host && r.Host != host+":443" {
+	if !strings.EqualFold(strings.TrimSuffix(r.Host, ":443"), host) {
 		refuse(w, http.StatusMisdirectedRequest, "wrong_host", "The Host header does not match the host of this connection.")
 		return
 	}
@@ -81,7 +81,7 @@ func (h *helper) sendToValet(w http.ResponseWriter, r *http.Request, req placeho
 		return
 	}
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "valet_unreachable", "Valet did not answer, so the request was not sent.")
+		refuse(w, http.StatusBadGateway, "valet_unreachable", "Valet did not answer. The request may have reached the destination, so check there before you send it again.")
 		return
 	}
 	body := []byte(resp.Body)
@@ -108,8 +108,12 @@ func (h *helper) sendDirect(w http.ResponseWriter, r *http.Request, host string)
 		Transport:     h.direct,
 		FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
-			p.Out.URL = &url.URL{Scheme: "https", Host: host, Path: p.In.URL.Path, RawPath: p.In.URL.RawPath, RawQuery: p.In.URL.RawQuery}
+			p.Out.URL = &url.URL{Scheme: "https", Host: host, Path: p.In.URL.Path, RawPath: p.In.URL.RawPath, RawQuery: p.In.URL.RawQuery, ForceQuery: p.In.URL.ForceQuery}
 			p.Out.Host = p.In.Host
+		},
+		ModifyResponse: func(r *http.Response) error {
+			r.Header.Del("Valet-Error") // only the helper may set it
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
 			refuse(w, http.StatusBadGateway, "upstream_failed", "Could not reach "+host+".")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ type recorded struct {
 		Answer       any
 	}
 }
+
+// oldRevision is that of an existing secret, 0 is for a new one.
+var oldRevision = regexp.MustCompile(`"revision": *[1-9][0-9]*`)
 
 // Every call of the dashboard must work on the real API, and every answer must
 // have the fields that the dashboard's types promise, no more and no less.
@@ -70,6 +74,13 @@ func TestDashboardContract(t *testing.T) {
 			case strings.Contains(body, `"CODE"`):
 				body = strings.Replace(body, "CODE", enrollCode(t, srv), 1)
 			}
+			if oldRevision.MatchString(body) {
+				list, err := srv.Secrets.List(context.Background())
+				if err != nil || len(list) != 1 {
+					t.Fatalf("%d secrets, want 1 (err %v)", len(list), err)
+				}
+				body = oldRevision.ReplaceAllString(body, fmt.Sprintf(`"revision": %d`, list[0].Revision))
+			}
 			path := strings.Replace(c.Path, "2026-01-02", today, 1)
 			if strings.Contains(path, "APPROVAL") {
 				a, err := srv.Approvals.Create(context.Background(), approval.Approval{ClientID: "cli_a", SecretNames: []string{"A"}})
@@ -107,10 +118,10 @@ func TestDashboardContract(t *testing.T) {
 	}
 }
 
-// compare returns how got differs in shape from want. null fits everything,
-// because an example shows only one of the possible values.
+// compare returns how got differs in shape from want. A null in want fits
+// everything, because an example shows only one of the possible values.
 func compare(want, got any, at string) []string {
-	if want == nil || got == nil {
+	if want == nil {
 		return nil
 	}
 	if a, b := fmt.Sprintf("%T", want), fmt.Sprintf("%T", got); a != b {
@@ -156,6 +167,9 @@ func TestCompareFindsDrift(t *testing.T) {
 		{`{"a":1}`, `{"a":"1"}`, true},
 		{`[{"a":1}]`, `[{"a":1},{"a":true}]`, true},
 		{`[1]`, `[]`, true},
+		{`{"a":1}`, `{"a":null}`, true},
+		{`{"a":{"b":1}}`, `null`, true},
+		{`[1]`, `[null]`, true},
 	} {
 		var want, got any
 		if json.Unmarshal([]byte(tt.want), &want) != nil || json.Unmarshal([]byte(tt.got), &got) != nil {

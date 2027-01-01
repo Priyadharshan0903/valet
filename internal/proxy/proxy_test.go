@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"io"
 	"log/slog"
@@ -63,9 +64,10 @@ func newFixture(t *testing.T, upstream http.HandlerFunc) *fixture {
 	t.Cleanup(srv.Close)
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	f.audit = audit.New(nil, audit.Table, time.Now)
+	now := time.Now() // stands still, so that no new minute begins during a test
 	f.h = New(Config{
 		Auth: login{}, Secrets: vault.NewOpener(f.secrets), Audit: f.audit, Log: log, Transport: ssrftest.Transport(srv, log),
-		Limits: ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), time.Now),
+		Limits: ratelimit.New(table.New[ratelimit.Window](nil, ratelimit.Table), func() time.Time { return now }),
 	})
 
 	f.set("GITHUB_TOKEN", githubKey, vault.Policy{
@@ -84,7 +86,7 @@ func (login) Authenticate(r *http.Request) (auth.Client, error) {
 	if r.Header.Get("Authorization") != "DPoP "+testToken {
 		return auth.Client{}, problem.New(http.StatusUnauthorized, "invalid_token", "A valid access token is required.")
 	}
-	return auth.Client{ID: "cli_test", Name: "laptop", RateLimit: rateLimit, Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY"}}}, nil
+	return auth.Client{ID: "cli_test", Name: "laptop", RateLimit: rateLimit, Scope: policy.Scope{Secrets: []string{"GITHUB_TOKEN", "OPEN_KEY", "BIG"}}}, nil
 }
 
 func (f *fixture) set(name, value string, p vault.Policy) {
@@ -93,7 +95,7 @@ func (f *fixture) set(name, value string, p vault.Policy) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if _, _, err := f.secrets.Set(context.Background(), name, []byte(value), &p); err != nil {
+	if _, _, err := f.secrets.Set(context.Background(), name, []byte(value), &p, vault.AnyRevision); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -288,6 +290,40 @@ func TestEchoedKeysAreRedacted(t *testing.T) {
 			t.Errorf("%s: body = %q", name, out.Body)
 		}
 	}
+}
+
+// A destination controls the names of its headers too, and old ones send Latin-1.
+func TestOddResponseHeaders(t *testing.T) {
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header()["X-"+hex.EncodeToString([]byte(openKey))] = []string{"1"}
+		w.Header().Set("X-City", "caf\xe9")
+	})
+	out := f.ok(request{Method: "GET", URL: "https://example.com/user", Headers: bearer("OPEN_KEY")})
+	for name := range out.Headers {
+		if strings.Contains(strings.ToLower(name), hex.EncodeToString([]byte("TESTONLY"))) {
+			t.Errorf("the key came back in the name %s", name)
+		}
+	}
+	if got := out.Headers["X-City"]; len(got) != 1 || got[0] != "caf\uFFFD" {
+		t.Errorf("X-City = %q", got)
+	}
+}
+
+// Replacing the bytes that JSON cannot carry must not complete a key.
+func TestRepairedHeaderHasNoKey(t *testing.T) {
+	const key = "TESTONLY-value-\uFFFD-tail"
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("X-Echo", "TESTONLY-value-\xe9-tail") })
+	f.set("OPEN_KEY", key, vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"body"}})
+	out := f.ok(request{Method: "POST", URL: "https://example.com/x", Body: "{{secret:OPEN_KEY}}"})
+	if got := out.Headers["X-Echo"]; len(got) != 1 || got[0] != Redacted {
+		t.Errorf("X-Echo = %q", got)
+	}
+}
+
+func TestManyPlaceholdersAreRefused(t *testing.T) {
+	f := newFixture(t, hello)
+	f.set("BIG", strings.Repeat("a", vault.MaxValueSize), vault.Policy{AllowedHosts: []string{"example.com"}, AllowedIn: []string{"body"}})
+	f.refused(request{Method: "POST", URL: "https://example.com/x", Body: strings.Repeat("{{secret:BIG}}", 1000)}, 413, "request_too_large")
 }
 
 // R3: a compressed answer would hide the key from the scan.

@@ -31,6 +31,12 @@ func Decode(w http.ResponseWriter, r *http.Request, limit int64, v any) error {
 	return nil
 }
 
+// NoContent is the answer to a change that has nothing to say.
+func NoContent(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Write sends v as JSON. Nothing Valet returns may be cached.
 func Write(w http.ResponseWriter, status int, v any) error {
 	body, err := json.Marshal(v)

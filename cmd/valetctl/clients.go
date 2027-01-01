@@ -115,8 +115,12 @@ func (c *cli) clientCreate(ctx context.Context, args []string) error {
 	}
 	var info clientInfo
 	if err := admin.call(ctx, "POST", "/clients", body, &info); err != nil {
-		_ = os.Remove(path) // the key was never registered, so it is useless
-		return err
+		if _, ok := errors.AsType[notDone](err); ok {
+			_ = os.Remove(path) // the key was never registered, so it is useless
+			return err
+		}
+		return fmt.Errorf("%w\nThe client may exist all the same, so its key stays in %s. Look with \"valetctl client list\". "+
+			"If it is not there, delete that file and try again", err, path)
 	}
 	fmt.Fprintf(c.stdout, "%s created (%s)\nprivate key: %s\nmay use:     %s\n", name, info.ClientID, path, strings.Join(info.Scope.Secrets, ", "))
 	return nil
@@ -160,6 +164,9 @@ func (c *cli) clientRevoke(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Two clients can have the same name if they were created at the same moment.
+	// Then both are meant.
+	revoked := false
 	for _, i := range all {
 		if i.Name != name || i.Status != "active" {
 			continue
@@ -171,10 +178,13 @@ func (c *cli) clientRevoke(ctx context.Context, args []string) error {
 		if err := admin.call(ctx, "POST", "/clients/"+i.ClientID+"/revoke", nil, nil); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.stdout, "%s revoked. Its live tokens stop working on their next request.\n", name)
-		return nil
+		revoked = true
 	}
-	return fmt.Errorf("there is no active client named %s", name)
+	if !revoked {
+		return fmt.Errorf("there is no active client named %s", name)
+	}
+	fmt.Fprintf(c.stdout, "%s revoked. Its live tokens stop working on their next request.\n", name)
+	return nil
 }
 
 func (c *cli) listClients(ctx context.Context) ([]clientInfo, error) {

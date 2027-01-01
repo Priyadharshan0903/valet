@@ -31,6 +31,7 @@ type secretPolicy struct {
 type secretMeta struct {
 	Name        string       `json:"name"`
 	Fingerprint string       `json:"fingerprint"`
+	Revision    int          `json:"revision"`
 	Version     int          `json:"version"`
 	Policy      secretPolicy `json:"policy"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -71,8 +72,9 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var in struct {
-		Value  secretValue   `json:"value"`
-		Policy *secretPolicy `json:"policy"`
+		Value    secretValue   `json:"value"`
+		Policy   *secretPolicy `json:"policy"`
+		Revision *int          `json:"revision"`
 	}
 	defer func() { vault.Zero(in.Value) }()
 	if err := httpjson.Decode(w, r, maxBody, &in); err != nil {
@@ -90,7 +92,7 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) error {
 		policy = &p
 	}
 
-	meta, created, err := a.secrets.Set(r.Context(), name, in.Value, policy)
+	meta, created, err := a.secrets.Set(r.Context(), name, in.Value, policy, expected(in.Revision))
 	if err != nil {
 		return secretError(err)
 	}
@@ -106,19 +108,31 @@ func (a *API) setPolicy(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in secretPolicy
+	var in struct {
+		secretPolicy
+		Revision *int `json:"revision"`
+	}
 	if err := httpjson.Decode(w, r, maxBody, &in); err != nil {
 		return err
 	}
-	policy, err := in.checked()
+	policy, err := in.secretPolicy.checked()
 	if err != nil {
 		return err
 	}
-	meta, err := a.secrets.SetPolicy(r.Context(), name, policy)
+	meta, err := a.secrets.SetPolicy(r.Context(), name, policy, expected(in.Revision))
 	if err != nil {
 		return secretError(err)
 	}
 	return httpjson.Write(w, http.StatusOK, toSecretMeta(meta))
+}
+
+// expected is the revision a change is based on. A caller that leaves it out
+// changes the secret as it is.
+func expected(revision *int) int {
+	if revision == nil || *revision < 0 {
+		return vault.AnyRevision
+	}
+	return *revision
 }
 
 func (a *API) deleteSecret(w http.ResponseWriter, r *http.Request) error {
@@ -129,7 +143,7 @@ func (a *API) deleteSecret(w http.ResponseWriter, r *http.Request) error {
 	if err := a.secrets.Delete(r.Context(), name); err != nil {
 		return secretError(err)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpjson.NoContent(w)
 	return nil
 }
 
@@ -149,7 +163,9 @@ func secretError(err error) error {
 	case errors.Is(err, vault.ErrNotFound):
 		return problem.New(http.StatusNotFound, "secret_not_found", "There is no secret with that name.")
 	case errors.Is(err, vault.ErrConflict):
-		return problem.New(http.StatusConflict, "conflict", "The secret was changed at the same moment. Try again.")
+		return problem.New(http.StatusConflict, "conflict", "The secret has changed since you loaded it. Load it again and repeat your change.")
+	case errors.Is(err, vault.ErrExists):
+		return problem.New(http.StatusConflict, "secret_exists", "There is already a secret with that name. Rotate it, or choose another name.")
 	case errors.Is(err, vault.ErrPolicyRequired):
 		return problem.New(http.StatusBadRequest, "invalid_policy", "A new secret needs a policy with at least one allowed host.")
 	case errors.Is(err, vault.ErrValueTooLarge):
@@ -170,6 +186,7 @@ func toSecretMeta(m vault.SecretMeta) secretMeta {
 	return secretMeta{
 		Name:        m.Name,
 		Fingerprint: m.Fingerprint,
+		Revision:    m.Revision,
 		Version:     m.Version,
 		Policy:      secretPolicy(m.Policy),
 		CreatedAt:   m.CreatedAt,

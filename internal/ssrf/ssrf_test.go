@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Priyadharshan0903/valet/internal/problem"
@@ -315,6 +316,27 @@ func TestTimeouts(t *testing.T) {
 	if _, err := f.get(t, certHost); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want a timeout", err)
 	}
+}
+
+// An address that never answers must leave time for the next one.
+func TestSecondAddressGetsItsChance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := New(Config{
+			Log:      slog.New(slog.DiscardHandler),
+			Resolver: &fakeResolver{answers: [][]string{{"2606:4700::1111", publicIP}}},
+			Dial: func(ctx context.Context, _, addr string) (net.Conn, error) {
+				if addr == publicIP+":443" && ctx.Err() == nil {
+					return &net.TCPConn{}, nil
+				}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		})
+		start := time.Now()
+		if _, err := tr.dial(t.Context(), "tcp", "example.com:443"); err != nil || time.Since(start) >= 5*time.Second {
+			t.Errorf("after %v: %v, want a connection to the second address", time.Since(start), err)
+		}
+	})
 }
 
 func TestSlowHeadersTimeOut(t *testing.T) {
