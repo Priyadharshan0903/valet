@@ -101,8 +101,8 @@ case set `VALET_AWS_REGION`.
 3. Set `github_client_id` and `github_owner_id` in `terraform.tfvars`, then plan and
    apply. Your numeric ID is in `https://api.github.com/users/<your name>`.
 
-To change the secret later, run `put-parameter` with `--overwrite`, then deploy
-again so that Lambda reads it afresh.
+To change the secret later, run `put-parameter` with `--overwrite`. The next login
+uses it.
 
 ## Get a message when a request waits for you
 

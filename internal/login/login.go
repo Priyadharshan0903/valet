@@ -29,7 +29,7 @@ type Config struct {
 	ClientID  string
 	OwnerID   int64 // numeric, because a GitHub user name can change hands (D5)
 
-	// ClientSecret is called at the first login, not at startup.
+	// ClientSecret is called at each login, not at startup.
 	ClientSecret func(context.Context) (string, error)
 
 	Sessions  *table.Table[Session]
