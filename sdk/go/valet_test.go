@@ -194,3 +194,129 @@ func TestKeyFile(t *testing.T) {
 		t.Errorf("a broken key file: %v", err)
 	}
 }
+
+func requireInvalidClient(t *testing.T, err error) *Error {
+	t.Helper()
+	e, ok := errors.AsType[*Error](err)
+	if !ok || e.Code != "invalid_client" || e.Status != http.StatusUnauthorized {
+		t.Fatalf("err = %v, want 401 invalid_client", err)
+	}
+	return e
+}
+
+func TestLoginRefusalExplainsClockOrURL(t *testing.T) {
+	t.Run("clock 5 minutes ahead", func(t *testing.T) {
+		_, c := start(t, nothing)
+		c.now = func() time.Time { return time.Now().Add(5 * time.Minute) }
+		_, err := c.Catalog(context.Background())
+		e := requireInvalidClient(t, err)
+		if !strings.Contains(e.Detail, "clock") || strings.Contains(e.Detail, "VALET_URL") {
+			t.Errorf("detail = %q, want a clock hint and no VALET_URL hint", e.Detail)
+		}
+		if !strings.Contains(e.Error(), "(invalid_client)") {
+			t.Errorf("error string lost its code: %q", e.Error())
+		}
+	})
+
+	t.Run("clock 5 minutes behind", func(t *testing.T) {
+		_, c := start(t, nothing)
+		c.now = func() time.Time { return time.Now().Add(-5 * time.Minute) }
+		_, err := c.Catalog(context.Background())
+		e := requireInvalidClient(t, err)
+		if !strings.Contains(e.Detail, "clock") || strings.Contains(e.Detail, "VALET_URL") {
+			t.Errorf("detail = %q, want a clock hint and no VALET_URL hint", e.Detail)
+		}
+	})
+
+	t.Run("localhost instead of 127.0.0.1", func(t *testing.T) {
+		srv, c := start(t, nothing)
+		c2, err := New(strings.Replace(srv.URL, "127.0.0.1", "localhost", 1), c.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c2.Catalog(context.Background())
+		e := requireInvalidClient(t, err)
+		if !strings.Contains(e.Detail, "VALET_URL") || !strings.Contains(e.Detail, "revoked") {
+			t.Errorf("detail = %q, want VALET_URL and revocation hints", e.Detail)
+		}
+		if !strings.Contains(e.Detail, c2.base.String()) {
+			t.Errorf("detail = %q does not show the URL the client used (%s)", e.Detail, c2.base.String())
+		}
+		if strings.Contains(strings.ToLower(e.Detail), "clock") {
+			t.Errorf("detail = %q mentions clock when the clock is fine", e.Detail)
+		}
+	})
+
+	t.Run("server answer stays the same", func(t *testing.T) {
+		srv, _ := start(t, nothing)
+		resp, err := http.Post(srv.URL+"/v1/token", "application/json", strings.NewReader(`{"client_assertion":"not-a-jwt"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(raw)
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, `"code":"invalid_client"`) || !strings.Contains(body, `"detail":"The client assertion is not valid."`) {
+			t.Fatalf("server answer changed: %d %s", resp.StatusCode, body)
+		}
+		if strings.Contains(body, "VALET_URL") || strings.Contains(body, "clock") {
+			t.Errorf("server leaked client hints to strangers: %s", body)
+		}
+	})
+}
+
+func TestLoginRefusalDateHeaderEdgeCases(t *testing.T) {
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	gmt := time.FixedZone("GMT", 0)
+	tests := []struct {
+		name      string
+		date      string
+		suppress  bool
+		wantClock bool
+	}{
+		{"missing Date header falls back to URL hint", "", true, false},
+		{"malformed Date header falls back to URL hint", "yesterday", false, false},
+		{"exactly 30 seconds is still within skew", now.Add(-30 * time.Second).UTC().Format(http.TimeFormat), false, false},
+		{"31 seconds over Date header starts clock hint", now.Add(-31 * time.Second).UTC().Format(http.TimeFormat), false, true},
+		{"RFC850 Date header is parsed", now.Add(5 * time.Minute).In(gmt).Format(time.RFC850), false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.suppress {
+					w.Header()["Date"] = nil
+				} else {
+					w.Header().Set("Date", tt.date)
+				}
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"status":401,"code":"invalid_client","title":"Unauthorized","detail":"The client assertion is not valid."}`)
+			}))
+			defer srv.Close()
+			key, err := GenerateKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := New(srv.URL, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.now = func() time.Time { return now }
+			_, err = c.Catalog(context.Background())
+			e := requireInvalidClient(t, err)
+			gotClock := strings.Contains(e.Detail, "clock")
+			if gotClock != tt.wantClock {
+				t.Errorf("detail = %q, clock hint = %v, want %v", e.Detail, gotClock, tt.wantClock)
+			}
+			if tt.wantClock && strings.Contains(e.Detail, "VALET_URL") {
+				t.Errorf("clock skew detail also blames VALET_URL: %q", e.Detail)
+			}
+			if !tt.wantClock && !strings.Contains(e.Detail, "VALET_URL") {
+				t.Errorf("non-clock detail must mention VALET_URL: %q", e.Detail)
+			}
+		})
+	}
+}

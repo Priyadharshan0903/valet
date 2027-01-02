@@ -222,6 +222,16 @@ any other host go through a plain tunnel that the helper cannot read.
 An error from Valet reaches the command as a normal HTTP error with a
 `Valet-Error` header, for example `403` and `Valet-Error: route_not_allowed`.
 
+When login itself fails with `invalid_client`, `valetctl` and the Go SDK add a hint
+on the client side. Valet's own answer stays the same:
+
+- If this machine's clock and Valet's `Date` header differ by more than 30 seconds,
+  the hint gives the difference and asks you to check the clock and time zone.
+  Valet never corrects your time.
+- Otherwise, check that `VALET_URL` (or the URL passed to `valet.New`) is exactly
+  Valet's public URL, and that the client was not revoked. Tokens are bound to the
+  exact address: `http://localhost:8787` does not match `http://127.0.0.1:8787`.
+
 **Known limits**
 
 - A real key that is still exported in your shell is not passed on, but the command
