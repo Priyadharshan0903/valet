@@ -68,3 +68,20 @@ func TestHandler(t *testing.T) {
 		t.Fatalf("POST got %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The reason behind a 500 goes to the log, never to the caller.
+func TestHandlerLogsServerErrors(t *testing.T) {
+	var logs strings.Builder
+	h := Handler(slog.New(slog.NewTextHandler(&logs, nil)), func(http.ResponseWriter, *http.Request) error {
+		return errors.New("the table is down")
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "the table is down") {
+		t.Errorf("got %d %s, want a plain 500", rec.Code, rec.Body)
+	}
+	if !strings.Contains(logs.String(), "the table is down") {
+		t.Errorf("the reason is not in the log: %q", logs.String())
+	}
+}
