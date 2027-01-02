@@ -65,22 +65,23 @@ func (a *API) passkey(stepUp StepUp, h problem.HandlerFunc) http.Handler {
 }
 
 func (a *API) routes(stepUp StepUp) *http.ServeMux {
+	handle := func(h problem.HandlerFunc) http.Handler { return problem.Handler(a.log, h) }
 	passkey := func(h problem.HandlerFunc) http.Handler { return a.passkey(stepUp, h) }
 	mux := http.NewServeMux()
-	mux.Handle("GET /secrets", problem.Handler(a.log, a.listSecrets))
+	mux.Handle("GET /secrets", handle(a.listSecrets))
 	mux.Handle("PUT /secrets/{name}", passkey(a.putSecret))
 	mux.Handle("PATCH /secrets/{name}/policy", passkey(a.setPolicy))
 	mux.Handle("DELETE /secrets/{name}", passkey(a.deleteSecret))
-	mux.Handle("GET /clients", problem.Handler(a.log, a.listClients))
+	mux.Handle("GET /clients", handle(a.listClients))
 	mux.Handle("POST /clients", passkey(a.createClient))
-	mux.Handle("PATCH /clients/{id}/scope", problem.Handler(a.log, func(w http.ResponseWriter, r *http.Request) error {
+	mux.Handle("PATCH /clients/{id}/scope", handle(func(w http.ResponseWriter, r *http.Request) error {
 		return a.setClientScope(w, r, stepUp)
 	}))
 	// No passkey on purpose: cutting a client off must be one click.
-	mux.Handle("POST /clients/{id}/revoke", problem.Handler(a.log, a.revokeClient))
-	mux.Handle("GET /audit", problem.Handler(a.log, a.listAudit))
-	mux.Handle("GET /audit/summary", problem.Handler(a.log, a.auditSummary))
-	mux.Handle("/", problem.Handler(a.log, func(http.ResponseWriter, *http.Request) error {
+	mux.Handle("POST /clients/{id}/revoke", handle(a.revokeClient))
+	mux.Handle("GET /audit", handle(a.listAudit))
+	mux.Handle("GET /audit/summary", handle(a.auditSummary))
+	mux.Handle("/", handle(func(http.ResponseWriter, *http.Request) error {
 		return problem.New(http.StatusNotFound, "not_found", "There is no such admin endpoint.")
 	}))
 	return mux
