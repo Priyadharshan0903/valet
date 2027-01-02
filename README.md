@@ -20,6 +20,8 @@ answer.
 Valet is a single Go service for one owner. It runs on your machine, or in your own
 AWS account for about $1 to $3 a month.
 
+If Valet is useful to you, a star helps others find it.
+
 ## Quick start
 
 You need Go (the version in `go.mod`), `curl` and a GitHub token, best one with few
@@ -111,6 +113,34 @@ it stays encrypted and the helper cannot read it.
 | [`docs/architecture/data-model.md`](docs/architecture/data-model.md) | The DynamoDB tables |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | The API |
 | [`PLAN.md`](PLAN.md) | The design and the decisions behind it |
+
+## How is this different from OneCLI?
+
+[OneCLI](https://github.com/onecli/onecli) solves the same problem: the agent uses a
+key without holding it. Valet is built for the day something goes wrong: a token gets
+copied, an API sends the key back, or an agent is tricked into a risky call.
+
+| | Valet | OneCLI |
+|---|---|---|
+| **If someone copies the agent's token** | It is useless without the client's private key, because every call needs a new DPoP proof | It works until the session ends or you end it |
+| **If an API sends the key back** | The answer is scrubbed, and refused if Valet cannot scan it | OneCLI does not promise to remove every copy |
+| **Approving a risky call** | In the dashboard, with a passkey check from the last 5 minutes | In the dashboard, or through its API with a key that may approve |
+| **Limits** | Hosts and routes per secret, and again per client | Permissions per service, the same for every session that has it |
+| **Runs on** | One Go service, on your machine or as a Lambda in your own AWS account | Docker with PostgreSQL, Kubernetes, or OneCLI Cloud |
+| **Apps** | Any API that takes a key as plain text in the request | About 75 connected apps, many with OAuth sign-in, and Postgres |
+| **Made for** | One owner today | One person self-hosted, or a team on OneCLI Cloud |
+
+**Pick Valet** if you want your keys in your own account, a stolen token to be worth
+nothing, and the risky calls you choose to wait for your passkey.
+
+**Valet is still in progress, and this is only the start.** The first release comes
+next. Ideas for after that are short-lived AWS and GitHub tokens, streaming, secrets
+from 1Password or Infisical, and several users with their own vaults. The list is in
+[`PLAN.md`](PLAN.md). If you need OAuth apps or a team today, OneCLI has them.
+
+The OneCLI column is from its README, docs and
+[trust model](https://onecli.sh/docs/guides/trust-model) in January 2027. If something
+has changed, please open an issue.
 
 ## Security
 
