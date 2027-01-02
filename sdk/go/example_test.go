@@ -18,7 +18,7 @@ func Example() {
 		case "/v1/token":
 			fmt.Fprint(w, `{"access_token":"example-token","token_type":"DPoP","expires_in":300}`)
 		case "/v1/catalog":
-			fmt.Fprint(w, `[{"name":"GITHUB_TOKEN","placeholder":"{{secret:GITHUB_TOKEN}}","allowed_hosts":["api.github.com"],"allowed_routes":["GET /user"],"allowed_in":["headers"],"example":"GET https://api.github.com/user"}]`)
+			fmt.Fprint(w, `[{"name":"GITHUB_TOKEN","placeholder":"{{secret:GITHUB_TOKEN}}","allowed_hosts":["api.github.com"],"allowed_routes":["GET /user"],"allowed_in":["headers"],"example":"Authorization: Bearer {{secret:GITHUB_TOKEN}}"}]`)
 		case "/v1/proxy":
 			fmt.Fprint(w, `{"status":200,"headers":{"Content-Type":["application/json"]},"body":"{\"login\":\"octocat\"}","body_encoding":"utf8","request_id":"req_123"}`)
 		default:
