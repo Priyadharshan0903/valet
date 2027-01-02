@@ -251,6 +251,9 @@ func (c *Client) send(ctx context.Context, method, path, token, approvalID strin
 		if method == http.MethodPost && path == "/v1/token" && e.Code == "invalid_client" {
 			e.Detail += c.loginRefusalHint(resp.Header.Get("Date"))
 		}
+		if method == http.MethodPost && path == "/v1/token" && e.Code == "invalid_dpop_proof" {
+			e.Detail += c.clockSkewHint(resp.Header.Get("Date"))
+		}
 		return e
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
@@ -262,10 +265,22 @@ func (c *Client) send(ctx context.Context, method, path, token, approvalID strin
 // loginRefusalHint adds a client-side hint to an invalid_client answer from
 // /v1/token. The server's own answer stays the same for every caller.
 func (c *Client) loginRefusalHint(dateHeader string) string {
-	if serverDate, err := http.ParseTime(dateHeader); err == nil {
-		if diff := c.now().Sub(serverDate).Abs(); diff > 30*time.Second { // A1 allows 30 s of clock skew
-			return fmt.Sprintf(" Your clock differs from Valet's Date header by about %s: check this machine's clock and time zone.", diff.Round(time.Second))
-		}
+	if hint := c.clockSkewHint(dateHeader); hint != "" {
+		return hint
 	}
 	return fmt.Sprintf(" Check that VALET_URL (or the URL passed to valet.New) is exactly Valet's public URL (this client uses %s) and that the client was not revoked.", c.base.String())
+}
+
+// clockSkewHint returns a hint when this machine's clock and Valet's Date header
+// differ by more than the 30 seconds Valet allows for clock skew. It is empty
+// when the clock is fine, so a caller only adds it when it applies.
+func (c *Client) clockSkewHint(dateHeader string) string {
+	serverDate, err := http.ParseTime(dateHeader)
+	if err != nil {
+		return ""
+	}
+	if diff := c.now().Sub(serverDate).Abs(); diff > 30*time.Second {
+		return fmt.Sprintf(" Your clock differs from Valet's Date header by about %s: check this machine's clock and time zone.", diff.Round(time.Second))
+	}
+	return ""
 }

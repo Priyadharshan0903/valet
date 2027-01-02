@@ -320,3 +320,84 @@ func TestLoginRefusalDateHeaderEdgeCases(t *testing.T) {
 		})
 	}
 }
+
+func requireInvalidDPoPProof(t *testing.T, err error) *Error {
+	t.Helper()
+	e, ok := errors.AsType[*Error](err)
+	if !ok || e.Code != "invalid_dpop_proof" || e.Status != http.StatusUnauthorized {
+		t.Fatalf("err = %v, want 401 invalid_dpop_proof", err)
+	}
+	return e
+}
+
+// A client whose clock is behind by more than the 60 s proof lifetime gets an
+// invalid_dpop_proof, and the hint names the clock instead of VALET_URL.
+func TestDPoPProofRefusalExplainsClock(t *testing.T) {
+	for _, behind := range []time.Duration{61 * time.Second, 75 * time.Second, 88 * time.Second} {
+		t.Run(fmt.Sprint(behind/time.Second)+" seconds behind", func(t *testing.T) {
+			_, c := start(t, nothing)
+			c.now = func() time.Time { return time.Now().Add(-behind) }
+			_, err := c.Catalog(context.Background())
+			e := requireInvalidDPoPProof(t, err)
+			if !strings.Contains(e.Detail, "clock") {
+				t.Errorf("detail = %q, want a clock hint", e.Detail)
+			}
+			if strings.Contains(e.Detail, "VALET_URL") {
+				t.Errorf("detail = %q, want no VALET_URL hint", e.Detail)
+			}
+		})
+	}
+}
+
+func TestDPoPProofRefusalClockHintEdges(t *testing.T) {
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	gmt := time.FixedZone("GMT", 0)
+	tests := []struct {
+		name      string
+		date      string
+		suppress  bool
+		wantClock bool
+	}{
+		{"missing Date header adds no hint", "", true, false},
+		{"malformed Date header adds no hint", "yesterday", false, false},
+		{"exactly 30 seconds is still within skew", now.Add(-30 * time.Second).UTC().Format(http.TimeFormat), false, false},
+		{"31 seconds over Date header adds clock hint", now.Add(-31 * time.Second).UTC().Format(http.TimeFormat), false, true},
+		{"RFC850 Date header is parsed", now.Add(5 * time.Minute).In(gmt).Format(time.RFC850), false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.suppress {
+					w.Header()["Date"] = nil
+				} else {
+					w.Header().Set("Date", tt.date)
+				}
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"status":401,"code":"invalid_dpop_proof","title":"Unauthorized","detail":"A valid DPoP proof is required."}`)
+			}))
+			defer srv.Close()
+			key, err := GenerateKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := New(srv.URL, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.now = func() time.Time { return now }
+			_, err = c.Catalog(context.Background())
+			e := requireInvalidDPoPProof(t, err)
+			gotClock := strings.Contains(e.Detail, "clock")
+			if gotClock != tt.wantClock {
+				t.Errorf("detail = %q, clock hint = %v, want %v", e.Detail, gotClock, tt.wantClock)
+			}
+			if strings.Contains(e.Detail, "VALET_URL") {
+				t.Errorf("detail = %q, want no VALET_URL hint", e.Detail)
+			}
+			if !tt.wantClock && e.Detail != "A valid DPoP proof is required." {
+				t.Errorf("detail = %q, want the server answer unchanged", e.Detail)
+			}
+		})
+	}
+}

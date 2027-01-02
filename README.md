@@ -232,6 +232,11 @@ on the client side. Valet's own answer stays the same:
   Valet's public URL, and that the client was not revoked. Tokens are bound to the
   exact address: `http://localhost:8787` does not match `http://127.0.0.1:8787`.
 
+When the server answers `invalid_dpop_proof` and this machine's clock differs from
+Valet's `Date` header by more than 30 seconds, the Go SDK adds the same clock hint.
+Valet's own answer stays unchanged, and a proof that is refused for another reason
+gets no hint.
+
 **Known limits**
 
 - A real key that is still exported in your shell is not passed on, but the command
