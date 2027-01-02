@@ -1,0 +1,6 @@
+# Questions and small things that fit no form can still use a blank issue.
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/Priyadharshan0903/valet/blob/master/SECURITY.md
+    about: Please tell us in private first. This page says how.

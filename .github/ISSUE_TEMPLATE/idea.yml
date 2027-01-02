@@ -1,0 +1,30 @@
+name: Idea
+description: Something Valet could do, or do better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What is your idea?
+      description: A rough one is fine. Add other ways you thought of, if there are any.
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Could it make Valet less safe?
+      description: For example, could a key reach a new place, or a request skip a check? "I do not know" is a good answer.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - "Yes, once we agree on how"
+        - "No, it is only an idea"

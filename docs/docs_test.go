@@ -72,7 +72,7 @@ func hasTest(t *testing.T, dir, name string) bool {
 // A link to a file in this repository must lead somewhere.
 func TestLinksWork(t *testing.T) {
 	link := regexp.MustCompile(`\]\(([^)#]+)(#[^)]*)?\)`)
-	files := []string{"../README.md", "../PLAN.md", "../SECURITY.md", "../infra/README.md", "../web/README.md"}
+	files := []string{"../README.md", "../AGENTS.md", "../CONTRIBUTING.md", "../PLAN.md", "../SECURITY.md", "../infra/README.md", "../web/README.md"}
 	for _, pattern := range []string{"*.md", "*/*.md"} {
 		more, err := filepath.Glob(pattern)
 		if err != nil {
