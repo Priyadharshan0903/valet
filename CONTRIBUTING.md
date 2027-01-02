@@ -58,7 +58,7 @@ GitHub runs the checks again on your pull request.
 
 ## The main rules
 
-Valet holds other people's keys, so some rules are strict.
+Valet holds real API keys, so some rules are strict.
 
 - **When in doubt, refuse.** If a check cannot be completed, the request is rejected. It
   is never let through.
