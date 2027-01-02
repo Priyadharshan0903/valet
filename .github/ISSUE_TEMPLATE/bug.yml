@@ -1,0 +1,60 @@
+name: Bug
+description: Something in Valet does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us.
+
+        **Is it a security problem?** Then do not write it here, because everyone can read this. Follow [SECURITY.md](https://github.com/Priyadharshan0903/valet/blob/master/SECURITY.md) instead.
+
+        Never paste a real key. Replace it with something plainly fake.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps or commands, from the start.
+      placeholder: |
+        1. make run
+        2. valetctl secret set ...
+        3. valetctl run -- ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does Valet run?
+      options:
+        - On my machine, with make run
+        - On my machine, with make dev
+        - On AWS
+        - Somewhere else, or I am not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `valetctl version`, or the commit you built.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: And the browser, if it is about the dashboard.
+      placeholder: macOS 26, Chrome
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or logs
+      description: Look for real keys before you paste.
+      render: text
