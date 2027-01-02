@@ -52,7 +52,8 @@ type CatalogEntry struct {
 	// AllowedIn are the parts of a request where the placeholder may
 	// appear: "headers", "query" or "body".
 	AllowedIn []string `json:"allowed_in"`
-	// Example is a sample request that uses the placeholder.
+	// Example shows where the placeholder goes, such as
+	// "Authorization: Bearer {{secret:GITHUB_TOKEN}}".
 	Example string `json:"example"`
 }
 
