@@ -45,3 +45,26 @@ func TestWriteError(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	h := Handler(log, func(w http.ResponseWriter, r *http.Request) error {
+		if r.Method != http.MethodGet {
+			return New(http.StatusMethodNotAllowed, "method_not_allowed", "")
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("GET got %d %s", rec.Code, rec.Body)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	if rec.Code != http.StatusMethodNotAllowed || !strings.Contains(rec.Body.String(), `"code":"method_not_allowed"`) {
+		t.Fatalf("POST got %d %s", rec.Code, rec.Body)
+	}
+}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Priyadharshan0903/valet/internal/approval"
 	"github.com/Priyadharshan0903/valet/internal/httpjson"
+	"github.com/Priyadharshan0903/valet/internal/problem"
 )
 
 // approvalJSON mirrors Approval in web/src/api/types.ts. The hash stays inside.
@@ -49,7 +50,7 @@ func (a *API) listApprovals(w http.ResponseWriter, r *http.Request) error {
 	return httpjson.Write(w, http.StatusOK, out)
 }
 
-func (a *API) decide(approve bool) handler {
+func (a *API) decide(approve bool) problem.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		one, err := a.approvals.Decide(r.Context(), r.PathValue("id"), approve)
 		if err != nil {

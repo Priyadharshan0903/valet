@@ -54,3 +54,15 @@ func WriteError(w http.ResponseWriter, log *slog.Logger, err error) {
 	}
 	Write(w, From(err))
 }
+
+// HandlerFunc serves a request and returns any error for Handler to write.
+type HandlerFunc func(http.ResponseWriter, *http.Request) error
+
+// Handler serves h and writes any error it returns.
+func Handler(log *slog.Logger, h HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := h(w, r); err != nil {
+			WriteError(w, log, err)
+		}
+	})
+}
