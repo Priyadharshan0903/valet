@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 // caVars all point at the certificate bundle. Each one is read by other tools.
@@ -46,7 +46,7 @@ func lookupEnv(env []string, name string) string {
 // that belongs to Valet (E4), plus the helper's settings and one placeholder per
 // secret. It also returns warnings for the names it could not export, and for real
 // keys that the command could read from the parent.
-func childEnv(parent []string, proxyURL, bundlePath string, catalog []api.CatalogEntry) (env, warnings []string) {
+func childEnv(parent []string, proxyURL, bundlePath string, catalog []valet.CatalogEntry) (env, warnings []string) {
 	set := map[string]string{"HTTPS_PROXY": proxyURL, "https_proxy": proxyURL, "NODE_USE_ENV_PROXY": "1"}
 	for _, v := range caVars {
 		set[v] = bundlePath

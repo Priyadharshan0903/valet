@@ -16,7 +16,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/placeholder"
 	"github.com/Priyadharshan0903/valet/internal/problem"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
@@ -68,9 +67,9 @@ func (h *helper) serveCatalogHost(w http.ResponseWriter, r *http.Request) {
 // sendToValet never falls back to the destination: if Valet says no or is down,
 // the command gets an error (E6).
 func (h *helper) sendToValet(w http.ResponseWriter, r *http.Request, req placeholder.Request) {
-	in := api.ProxyRequest{Method: r.Method, URL: req.URL, Headers: req.Headers, Body: string(req.Body), BodyEncoding: api.EncodingUTF8}
+	in := valet.ProxyRequest{Method: r.Method, URL: req.URL, Headers: req.Headers, Body: string(req.Body), BodyEncoding: valet.EncodingUTF8}
 	if !utf8.Valid(req.Body) {
-		in.Body, in.BodyEncoding = base64.StdEncoding.EncodeToString(req.Body), api.EncodingBase64
+		in.Body, in.BodyEncoding = base64.StdEncoding.EncodeToString(req.Body), valet.EncodingBase64
 	}
 	resp, err := h.broker.Proxy(r.Context(), in)
 	if rejected, ok := errors.AsType[*valet.Error](err); ok {
@@ -85,7 +84,7 @@ func (h *helper) sendToValet(w http.ResponseWriter, r *http.Request, req placeho
 		return
 	}
 	body := []byte(resp.Body)
-	if resp.BodyEncoding == api.EncodingBase64 {
+	if resp.BodyEncoding == valet.EncodingBase64 {
 		if body, err = base64.StdEncoding.DecodeString(resp.Body); err != nil {
 			refuse(w, http.StatusBadGateway, "valet_unreachable", "Valet sent an answer that could not be read.")
 			return

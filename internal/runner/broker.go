@@ -6,15 +6,14 @@ package runner
 import (
 	"context"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 // Broker is how the helper talks to Valet. A refusal by Valet is a
 // *valet.Error. Any other error means that Valet could not be reached.
 type Broker interface {
-	Catalog(ctx context.Context) ([]api.CatalogEntry, error)
-	Proxy(ctx context.Context, req api.ProxyRequest) (*api.ProxyResponse, error)
+	Catalog(ctx context.Context) ([]valet.CatalogEntry, error)
+	Proxy(ctx context.Context, req valet.ProxyRequest) (*valet.ProxyResponse, error)
 }
 
 var _ Broker = (*valet.Client)(nil)

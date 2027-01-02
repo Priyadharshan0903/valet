@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
 	"github.com/Priyadharshan0903/valet/internal/proxy"
 	"github.com/Priyadharshan0903/valet/internal/valettest"
 	"github.com/Priyadharshan0903/valet/internal/vault"
@@ -221,11 +220,11 @@ func (w *notifyWriter) Write(p []byte) (int, error) {
 
 type noCatalog struct {
 	fakeBroker
-	entries []api.CatalogEntry
+	entries []valet.CatalogEntry
 	err     error
 }
 
-func (b *noCatalog) Catalog(context.Context) ([]api.CatalogEntry, error) { return b.entries, b.err }
+func (b *noCatalog) Catalog(context.Context) ([]valet.CatalogEntry, error) { return b.entries, b.err }
 
 func TestRunRefusesToStart(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "started")
