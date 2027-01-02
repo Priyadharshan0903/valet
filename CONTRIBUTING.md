@@ -86,3 +86,7 @@ Valet holds real API keys, so some rules are strict.
 
 **AI tools are welcome, but you must understand what you send.** Read every line first,
 run the checks yourself, and be ready to explain why the change is right.
+
+Our rules for AI tools are in [`AGENTS.md`](AGENTS.md), with the big picture of where Valet
+is going. Many tools read that file by themselves. If yours does not, tell it to start
+there.
