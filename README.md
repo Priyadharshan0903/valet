@@ -117,24 +117,28 @@ it stays encrypted and the helper cannot read it.
 ## How is this different from OneCLI?
 
 [OneCLI](https://github.com/onecli/onecli) solves the same problem: the agent uses a
-key without holding it. It is bigger and connects to many more apps. Valet is small,
-made for one owner, and stricter about who is calling.
+key without holding it. Valet is built for the day something goes wrong: a token gets
+copied, an API sends the key back, or an agent is tricked into a risky call.
 
 | | Valet | OneCLI |
 |---|---|---|
-| **Made for** | One owner | One person self-hosted, or a team on OneCLI Cloud |
-| **Runs on** | One Go service, on your machine or as a Lambda in your own AWS account | Docker with PostgreSQL, Kubernetes, or OneCLI Cloud |
 | **If someone copies the agent's token** | It is useless without the client's private key, because every call needs a new DPoP proof | It works until the session ends or you end it |
 | **If an API sends the key back** | The answer is scrubbed, and refused if Valet cannot scan it | OneCLI does not promise to remove every copy |
-| **Limits** | Hosts and routes per secret, and again per client | Permissions per service, the same for every session that has it |
 | **Approving a risky call** | In the dashboard, with a passkey check from the last 5 minutes | In the dashboard, or through its API with a key that may approve |
+| **Limits** | Hosts and routes per secret, and again per client | Permissions per service, the same for every session that has it |
+| **Runs on** | One Go service, on your machine or as a Lambda in your own AWS account | Docker with PostgreSQL, Kubernetes, or OneCLI Cloud |
 | **Apps** | Any API that takes a key as plain text in the request | About 75 connected apps, many with OAuth sign-in, and Postgres |
+| **Made for** | One owner today | One person self-hosted, or a team on OneCLI Cloud |
 
-**Pick OneCLI** if you want apps connected with OAuth, a team, a hosted service, or a
-sandbox around the agent. **Pick Valet** if you want a small service in your own
-account, and a stolen token to be worth nothing.
+**Pick Valet** if you want your keys in your own account, a stolen token to be worth
+nothing, and the risky calls you choose to wait for your passkey.
 
-This is from OneCLI's README and
+**Valet is still in progress, and this is only the start.** The first release comes
+next. Ideas for after that are short-lived AWS and GitHub tokens, streaming, secrets
+from 1Password or Infisical, and several users with their own vaults. The list is in
+[`PLAN.md`](PLAN.md). If you need OAuth apps or a team today, OneCLI has them.
+
+The OneCLI column is from its README, docs and
 [trust model](https://onecli.sh/docs/guides/trust-model) in January 2027. If something
 has changed, please open an issue.
 
