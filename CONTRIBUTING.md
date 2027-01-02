@@ -5,6 +5,9 @@ Thank you for wanting to help. Small fixes, bug reports and ideas are all welcom
 **Found a security problem?** Please do not open an issue or a pull request for it.
 Follow [`SECURITY.md`](SECURITY.md) instead.
 
+Everyone who takes part follows our [code of conduct](CODE_OF_CONDUCT.md). It also says
+where to write if someone does not.
+
 ## Pick an issue
 
 1. Look at the [good first issues](https://github.com/Priyadharshan0903/valet/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
