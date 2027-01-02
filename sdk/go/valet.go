@@ -23,12 +23,78 @@ import (
 // way.
 const refreshBefore = time.Minute
 
-// The types of Valet's API.
-type (
-	CatalogEntry  = api.CatalogEntry
-	ProxyRequest  = api.ProxyRequest
-	ProxyResponse = api.ProxyResponse
+// The values BodyEncoding can take, in a ProxyRequest and a ProxyResponse.
+const (
+	// EncodingUTF8 means Body holds the body as plain text.
+	EncodingUTF8 = "utf8"
+	// EncodingBase64 means Body holds the body in base64, for a body
+	// that is not valid UTF-8.
+	EncodingBase64 = "base64"
 )
+
+// CatalogEntry is one secret that the client may use. It never holds a
+// value.
+type CatalogEntry struct {
+	// Name is the name of the secret, such as "GITHUB_TOKEN".
+	Name string `json:"name"`
+	// Placeholder is the text to put in a request where the real value
+	// belongs, such as "{{secret:GITHUB_TOKEN}}". Valet swaps it for the
+	// real value before the request leaves.
+	Placeholder string `json:"placeholder"`
+	// AllowedHosts are the hosts the secret may be sent to, such as
+	// "api.github.com".
+	AllowedHosts []string `json:"allowed_hosts"`
+	// AllowedRoutes are the routes the secret may be used on, each a
+	// method and a path, such as "GET /user". A "*" stands for exactly one
+	// part of the path, as in "POST /repos/*/issues". An empty list means
+	// every route on the allowed hosts.
+	AllowedRoutes []string `json:"allowed_routes"`
+	// AllowedIn are the parts of a request where the placeholder may
+	// appear: "headers", "query" or "body".
+	AllowedIn []string `json:"allowed_in"`
+	// Example shows where the placeholder goes, such as
+	// "Authorization: Bearer {{secret:GITHUB_TOKEN}}".
+	Example string `json:"example"`
+}
+
+// ProxyRequest is a request for Valet to send on behalf of the client,
+// with every placeholder swapped for its real value.
+type ProxyRequest struct {
+	// Method is the HTTP method, such as "GET".
+	Method string `json:"method"`
+	// URL is the full address to send the request to, such as
+	// "https://api.github.com/user".
+	URL string `json:"url"`
+	// Headers are the request headers, one value each. Put the
+	// placeholder where the real value belongs, such as
+	// "Bearer {{secret:GITHUB_TOKEN}}".
+	Headers map[string]string `json:"headers,omitempty"`
+	// Body is the request body, as plain text or in base64. See
+	// BodyEncoding. It is empty for a request without a body.
+	Body string `json:"body,omitempty"`
+	// BodyEncoding says how Body is written: EncodingUTF8 for plain
+	// text, or EncodingBase64 for a body that is not valid UTF-8. It
+	// may be left out when Body is plain text or empty.
+	BodyEncoding string `json:"body_encoding,omitempty"`
+}
+
+// ProxyResponse is the scrubbed answer of the destination. A header can
+// repeat, so each one holds a list.
+type ProxyResponse struct {
+	// Status is the HTTP status code of the destination, such as 200.
+	Status int `json:"status"`
+	// Headers are the answer headers, with every value of a repeated
+	// header in its list.
+	Headers map[string][]string `json:"headers"`
+	// Body is the answer body, as plain text or in base64. See
+	// BodyEncoding.
+	Body string `json:"body"`
+	// BodyEncoding says how Body is written: EncodingUTF8 for plain
+	// text, or EncodingBase64 when the body is not valid UTF-8.
+	BodyEncoding string `json:"body_encoding"`
+	// RequestID names this request in the audit log.
+	RequestID string `json:"request_id"`
+}
 
 // Error is a refusal by Valet. Code is stable, for example
 // "secret_not_permitted".

@@ -16,22 +16,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
 	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
 // fakeBroker records what the helper sent to Valet.
 type fakeBroker struct {
-	got  []api.ProxyRequest
-	resp *api.ProxyResponse
+	got  []valet.ProxyRequest
+	resp *valet.ProxyResponse
 	err  error
 }
 
-func (b *fakeBroker) Catalog(context.Context) ([]api.CatalogEntry, error) {
+func (b *fakeBroker) Catalog(context.Context) ([]valet.CatalogEntry, error) {
 	return entries("GITHUB_TOKEN"), nil
 }
 
-func (b *fakeBroker) Proxy(_ context.Context, r api.ProxyRequest) (*api.ProxyResponse, error) {
+func (b *fakeBroker) Proxy(_ context.Context, r valet.ProxyRequest) (*valet.ProxyResponse, error) {
 	b.got = append(b.got, r)
 	return b.resp, b.err
 }
@@ -50,7 +49,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{broker: &fakeBroker{resp: &api.ProxyResponse{Status: 200, Body: "from valet"}}}
+	f := &fixture{broker: &fakeBroker{resp: &valet.ProxyResponse{Status: 200, Body: "from valet"}}}
 	f.realHandler = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "from the real host") }
 	f.real = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -112,7 +111,7 @@ const placeholderHeader = "Bearer {{secret:GITHUB_TOKEN}}"
 
 func TestPlaceholderRequestGoesToValet(t *testing.T) {
 	f := newFixture(t)
-	f.broker.resp = &api.ProxyResponse{
+	f.broker.resp = &valet.ProxyResponse{
 		Status: 201, Headers: map[string][]string{"X-Many": {"1", "2"}, "Valet-Error": {"faked"}},
 		Body: base64.StdEncoding.EncodeToString([]byte("\xffbinary")), BodyEncoding: "base64", RequestID: "r1",
 	}

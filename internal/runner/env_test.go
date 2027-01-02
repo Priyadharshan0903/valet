@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Priyadharshan0903/valet/internal/api"
+	valet "github.com/Priyadharshan0903/valet/sdk/go"
 )
 
-func entries(names ...string) []api.CatalogEntry {
-	var out []api.CatalogEntry
+func entries(names ...string) []valet.CatalogEntry {
+	var out []valet.CatalogEntry
 	for _, n := range names {
-		out = append(out, api.CatalogEntry{Name: n, Placeholder: "{{secret:" + n + "}}", AllowedHosts: []string{"example.com"}})
+		out = append(out, valet.CatalogEntry{Name: n, Placeholder: "{{secret:" + n + "}}", AllowedHosts: []string{"example.com"}})
 	}
 	return out
 }
