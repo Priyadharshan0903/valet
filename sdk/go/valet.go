@@ -247,10 +247,25 @@ func (c *Client) send(ctx context.Context, method, path, token, approvalID strin
 			return fmt.Errorf("valet: unexpected status %d", resp.StatusCode)
 		}
 		wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return &Error{Status: resp.StatusCode, Code: p.Code, Detail: p.Detail, RetryAfter: time.Duration(wait) * time.Second}
+		e := &Error{Status: resp.StatusCode, Code: p.Code, Detail: p.Detail, RetryAfter: time.Duration(wait) * time.Second}
+		if method == http.MethodPost && path == "/v1/token" && e.Code == "invalid_client" {
+			e.Detail += c.loginRefusalHint(resp.Header.Get("Date"))
+		}
+		return e
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("valet: unexpected answer: %w", err)
 	}
 	return nil
+}
+
+// loginRefusalHint adds a client-side hint to an invalid_client answer from
+// /v1/token. The server's own answer stays the same for every caller.
+func (c *Client) loginRefusalHint(dateHeader string) string {
+	if serverDate, err := http.ParseTime(dateHeader); err == nil {
+		if diff := c.now().Sub(serverDate).Abs(); diff > 30*time.Second { // A1 allows 30 s of clock skew
+			return fmt.Sprintf(" Your clock differs from Valet's Date header by about %s: check this machine's clock and time zone.", diff.Round(time.Second))
+		}
+	}
+	return fmt.Sprintf(" Check that VALET_URL (or the URL passed to valet.New) is exactly Valet's public URL (this client uses %s) and that the client was not revoked.", c.base.String())
 }
