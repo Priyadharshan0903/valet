@@ -45,7 +45,9 @@ type CatalogEntry struct {
 	// "api.github.com".
 	AllowedHosts []string `json:"allowed_hosts"`
 	// AllowedRoutes are the routes the secret may be used on, each a
-	// method and a path, such as "GET /user".
+	// method and a path, such as "GET /user". A "*" stands for exactly one
+	// part of the path, as in "POST /repos/*/issues". An empty list means
+	// every route on the allowed hosts.
 	AllowedRoutes []string `json:"allowed_routes"`
 	// AllowedIn are the parts of a request where the placeholder may
 	// appear: "headers", "query" or "body".
