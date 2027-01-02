@@ -45,3 +45,43 @@ func TestWriteError(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	h := Handler(log, func(w http.ResponseWriter, r *http.Request) error {
+		if r.Method != http.MethodGet {
+			return New(http.StatusMethodNotAllowed, "method_not_allowed", "")
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("GET got %d %s", rec.Code, rec.Body)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	if rec.Code != http.StatusMethodNotAllowed || !strings.Contains(rec.Body.String(), `"code":"method_not_allowed"`) {
+		t.Fatalf("POST got %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The reason behind a 500 goes to the log, never to the caller.
+func TestHandlerLogsServerErrors(t *testing.T) {
+	var logs strings.Builder
+	h := Handler(slog.New(slog.NewTextHandler(&logs, nil)), func(http.ResponseWriter, *http.Request) error {
+		return errors.New("the table is down")
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "the table is down") {
+		t.Errorf("got %d %s, want a plain 500", rec.Code, rec.Body)
+	}
+	if !strings.Contains(logs.String(), "the table is down") {
+		t.Errorf("the reason is not in the log: %q", logs.String())
+	}
+}

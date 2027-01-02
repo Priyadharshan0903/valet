@@ -100,14 +100,14 @@ func (l *Login) StepUp(r *http.Request) error {
 }
 
 func (l *Login) passkeyRoutes(mux *http.ServeMux) {
-	for pattern, h := range map[string]handler{
+	for pattern, h := range map[string]problem.HandlerFunc{
 		"GET /admin/passkeys":                l.listPasskeys,
 		"POST /admin/passkeys/options":       l.startRegistration,
 		"POST /admin/passkeys":               l.finishRegistration,
 		"POST /admin/passkeys/check/options": l.startCheck,
 		"POST /admin/passkeys/check":         l.finishCheck,
 	} {
-		mux.Handle(pattern, l.cors(l.owner(l.handle(h))))
+		mux.Handle(pattern, l.cors(l.owner(problem.Handler(l.Log, h))))
 	}
 }
 
@@ -115,19 +115,9 @@ func (l *Login) passkeyRoutes(mux *http.ServeMux) {
 // with a dashboard session: a stolen one could then enrol a passkey of its own.
 func (l *Login) OwnerCLI() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("POST /passkeys/code", l.handle(l.newCode))
-	mux.Handle("DELETE /passkeys", l.handle(l.reset))
+	mux.Handle("POST /passkeys/code", problem.Handler(l.Log, l.newCode))
+	mux.Handle("DELETE /passkeys", problem.Handler(l.Log, l.reset))
 	return mux
-}
-
-type handler func(http.ResponseWriter, *http.Request) error
-
-func (l *Login) handle(h handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := h(w, r); err != nil {
-			problem.WriteError(w, l.Log, err)
-		}
-	})
 }
 
 // passkeyUser is the webauthn.User. There is only one.

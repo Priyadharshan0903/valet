@@ -48,15 +48,15 @@ func (a *API) Dashboard(stepUp StepUp, approvals *approval.Store) http.Handler {
 	with := *a
 	with.approvals = approvals
 	mux := with.routes(stepUp)
-	mux.Handle("GET /approvals", with.handle(with.listApprovals))
+	mux.Handle("GET /approvals", problem.Handler(with.log, with.listApprovals))
 	mux.Handle("POST /approvals/{id}/approve", with.passkey(stepUp, with.decide(true)))
-	mux.Handle("POST /approvals/{id}/deny", with.handle(with.decide(false)))
+	mux.Handle("POST /approvals/{id}/deny", problem.Handler(with.log, with.decide(false)))
 	return mux
 }
 
 // passkey runs h only after stepUp has agreed.
-func (a *API) passkey(stepUp StepUp, h handler) http.Handler {
-	return a.handle(func(w http.ResponseWriter, r *http.Request) error {
+func (a *API) passkey(stepUp StepUp, h problem.HandlerFunc) http.Handler {
+	return problem.Handler(a.log, func(w http.ResponseWriter, r *http.Request) error {
 		if err := stepUp(r); err != nil {
 			return err
 		}
@@ -65,37 +65,26 @@ func (a *API) passkey(stepUp StepUp, h handler) http.Handler {
 }
 
 func (a *API) routes(stepUp StepUp) *http.ServeMux {
-	passkey := func(h handler) http.Handler { return a.passkey(stepUp, h) }
+	handle := func(h problem.HandlerFunc) http.Handler { return problem.Handler(a.log, h) }
+	passkey := func(h problem.HandlerFunc) http.Handler { return a.passkey(stepUp, h) }
 	mux := http.NewServeMux()
-	mux.Handle("GET /secrets", a.handle(a.listSecrets))
+	mux.Handle("GET /secrets", handle(a.listSecrets))
 	mux.Handle("PUT /secrets/{name}", passkey(a.putSecret))
 	mux.Handle("PATCH /secrets/{name}/policy", passkey(a.setPolicy))
 	mux.Handle("DELETE /secrets/{name}", passkey(a.deleteSecret))
-	mux.Handle("GET /clients", a.handle(a.listClients))
+	mux.Handle("GET /clients", handle(a.listClients))
 	mux.Handle("POST /clients", passkey(a.createClient))
-	mux.Handle("PATCH /clients/{id}/scope", a.handle(func(w http.ResponseWriter, r *http.Request) error {
+	mux.Handle("PATCH /clients/{id}/scope", handle(func(w http.ResponseWriter, r *http.Request) error {
 		return a.setClientScope(w, r, stepUp)
 	}))
 	// No passkey on purpose: cutting a client off must be one click.
-	mux.Handle("POST /clients/{id}/revoke", a.handle(a.revokeClient))
-	mux.Handle("GET /audit", a.handle(a.listAudit))
-	mux.Handle("GET /audit/summary", a.handle(a.auditSummary))
-	mux.Handle("/", a.handle(func(http.ResponseWriter, *http.Request) error {
+	mux.Handle("POST /clients/{id}/revoke", handle(a.revokeClient))
+	mux.Handle("GET /audit", handle(a.listAudit))
+	mux.Handle("GET /audit/summary", handle(a.auditSummary))
+	mux.Handle("/", handle(func(http.ResponseWriter, *http.Request) error {
 		return problem.New(http.StatusNotFound, "not_found", "There is no such admin endpoint.")
 	}))
 	return mux
-}
-
-type handler func(http.ResponseWriter, *http.Request) error
-
-// handle lets handlers return their error, so none can forget to stop after
-// writing one.
-func (a *API) handle(h handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := h(w, r); err != nil {
-			problem.WriteError(w, a.log, err)
-		}
-	})
 }
 
 // LocalOnly guards /cli/admin in local dev, where it has no login. A web page
